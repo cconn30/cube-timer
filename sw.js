@@ -35,7 +35,7 @@
 // VERSION, devices keep opening the copy they saved, whatever is on the server. With one,
 // every device saves a complete copy of the new version and deletes the old one when it
 // takes over.
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 
 // Bump only to make devices download files from cdn.cubing.net again. Kept apart from
 // VERSION because that cache is meant to outlive app releases.
@@ -88,6 +88,8 @@ const APP_SHELL = [
   './css/timer.css',
   './css/scramble.css',
   './css/panels.css',
+  './css/chart.css',
+  './css/explore.css',
   './css/settings.css',
 
   './js/main.js',
@@ -125,6 +127,9 @@ const APP_SHELL = [
   './js/ui/log-view.js',
   './js/ui/solve-dialog.js',
   './js/ui/chart-view.js',
+  './js/ui/chart-colors.js',
+  './js/ui/explore-dialog.js',
+  './js/ui/histogram.js',
   './js/ui/settings-dialog.js',
   './js/ui/dialog.js',
   './js/ui/toast.js',

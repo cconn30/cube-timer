@@ -19,11 +19,20 @@ There is nothing to install and no account to create. Open the site and start so
 - **WCA inspection** (optional) with 8 and 12 second alerts (beep or voice) and automatic +2 / DNF.
 - **Sessions** for each event, and a view of all sessions together.
 - **Penalties** (+2, DNF), **comments**, and deleting, for the last solve or any solve in the list.
-- **Statistics**: best and current single, mean of 3, average of 5, 12, 50 and 100 (and 1000 for
-  most events), mean, standard deviation, success rate for blindfolded events, and points for
-  Multi-Blind.
+- **Statistics**: best and current single, mean of 3, average of 5, 12, 50, 100 and 1000 (every
+  event but Multi-Blind), mean, standard deviation, success rate for blindfolded events, and points
+  for Multi-Blind. Every average is always listed; until you have enough solves it says how many
+  more you need.
+- **Choose your two averages** for the times list, the line under the timer and the chart, for
+  each event.
+- **Sort the times list** by date, by fastest time, or by one of your two averages.
+- **Click an average in the list** to see the solves in it, how spread out they are, and where
+  they are on the chart.
 - **Personal best** messages when you beat your single or one of your averages.
-- **Chart** of your singles and averages over time.
+- **Chart** of your singles and averages over time: point at it to see a solve, turn each line on
+  or off.
+- **Explore view**: a big chart you can zoom into, how your times are spread out, and a list of
+  every personal record you set.
 - **Typing mode** to enter times from another timer; Fewest Moves results are always typed.
 - **Blindfolded extras**: an optional memo split, and Multi-Blind with a numbered scramble for
   each of 2 to 200 cubes.
@@ -140,14 +149,49 @@ so the marks are the same whichever session you are looking at. Your first resul
 DNF only sets the record, so it is never marked. On a phone, the **Times** and **Stats** tabs at
 the bottom show them full screen.
 
-The **statistics** table shows the current and best single and averages as soon as you have
-enough solves, plus your number of solves, DNFs, mean and standard deviation. **Click any number**
-to see the solves in it, with their scrambles, and copy them as text. Averages follow the WCA
-rules: an average of 5 drops the best and worst result (with two DNFs it is a DNF), means of 3
-drop nothing (any DNF makes them a DNF), and longer averages drop 5% (rounded up) at each end.
-Singles are truncated to hundredths and averages rounded, as the WCA does.
+- **Choose the two averages** with the menus at the top of the two columns (mean of 3, or average
+  of 5, 12, 50, 100 or 1000). Picking the one the other column shows swaps the two. Your choice is
+  remembered for each event on this device, and the line under the timer and the chart use the
+  same two.
+- **Click an average** in the list to see the solves in it. Click the time to see the solve.
+- **Sort the list** with the menu above it (it says **Newest first**): oldest first, fastest
+  first, or best average first. DNFs and solves without an average yet go to the end. The list
+  goes back to newest first when you reload the page or change the event or session.
 
-The **chart** under the statistics shows your singles as dots and two running averages as lines.
+The **statistics** table lists the single and every average: mean of 3, average of 5, 12, 50,
+100 and 1000. Until you have enough solves for one, it shows how many more you need (for example
+**63 more**). Below it are your number of solves, DNFs, mean and standard deviation. **Click any
+number** to see the solves in it, with their scrambles. That window also shows the best and worst
+result and the standard deviation, says which results don't count, and lets you copy the solves
+as text or **Show on chart** (in Explore). Averages follow the WCA rules: an average of 5 drops the
+best and worst result (with two DNFs it is a DNF), means of 3 drop nothing (any DNF makes them a
+DNF), and longer averages drop 5% (rounded up) at each end. Singles are truncated to hundredths
+and averages rounded, as the WCA does.
+
+The **chart** under the statistics shows your singles as dots and your two averages as lines, each
+average in its own color. Point at the chart to see the times of a solve; point at a number in the
+statistics or the times list and the chart marks the solves it is made of. The buttons under the
+chart turn the dots and each line on or off (remembered for each event on this device). Click the
+chart to open that solve in Explore.
+
+### Explore
+
+The **Explore** button next to the **Statistics** title, or a click on the chart, opens a big view
+of the current event's times. It has three tabs:
+
+- **Progress**: a large chart. Drag across it with the mouse to zoom in on those solves. On a
+  trackpad, pinch to zoom and swipe sideways to move along. **Reset zoom** shows everything again.
+  The buttons above the chart show all your solves or only the last 1,000, 100 or 50. The line
+  under them gives the number of solves, the best, mean, median and standard deviation. Click a
+  point to see that solve and its averages next to the chart, and click those to open them.
+- **Distribution**: how your times are spread out. Each bar is a time range (for example 14.00 to
+  14.49 seconds), and its height is how many solves fell in it. Point at a bar to see its numbers,
+  or press **Table** to see them as a table.
+- **Records**: every time you set a new personal best, newest first, for your single or any
+  average. Pick which with the buttons at the top. Click a record to see its solves.
+
+The switch next to the tabs picks the current session or **All sessions**. Esc closes Explore; if
+a solve is picked on the chart, the first Esc only lets go of it. Multi-Blind has no Explore view.
 
 ### Colors and display
 
@@ -191,6 +235,16 @@ or off straight away, with or without Shift, and never deletes anything. Delete 
 
 A DNF typed in without a time stays a DNF: **OK**, **+2** and turning DNF off are refused with a
 short note.
+
+The shortcuts and the space bar still work after you click a button, a menu or the chart in the
+side panel: like in qqtimer, the space bar always works the timer.
+
+**Charts:** press Tab until the chart has a ring around it. Left and Right then move from solve to
+solve (with Shift, 10 at a time), and Home and End go to the first and the last. Enter opens
+Explore from the small chart, or opens the solve from the big Explore chart. In Explore, + and -
+zoom in and out, 0 shows every solve again, and Esc first lets go of the picked solve. On the small
+chart these keys do nothing while it shows its cursor, so they cannot change a penalty by mistake;
+after your next solve, or a click somewhere else, they work as shortcuts again.
 
 ### One tab at a time
 
@@ -514,7 +568,7 @@ This runs every file in `tests/` with Node's built-in test runner. To run one fi
 | `manifest.webmanifest` | app name, colors and icons for installing |
 | `sw.js` | service worker: the offline copy of the app |
 | `.nojekyll` | tells GitHub Pages to publish the files unchanged |
-| `css/` | styles: `base.css` (colors, layout, shared parts), `timer.css`, `scramble.css`, `panels.css`, `settings.css` |
+| `css/` | styles: `base.css` (colors, layout, shared parts), `timer.css`, `scramble.css`, `panels.css`, `chart.css`, `explore.css`, `settings.css` |
 | `js/main.js` | starts the app and connects all the parts |
 | `js/boot-theme.js` | applies your colors before the page appears, so there is no flash |
 | `js/config.js` | settings for publishing: your data repository, version, source link |
@@ -528,7 +582,7 @@ This runs every file in `tests/` with Node's built-in test runner. To run one fi
 | `js/pairing.js` | pairing links for adding devices |
 | `js/data-io.js` | export and import |
 | `js/sync/` | sync: `merge.js` (file format and merge rule), `github.js` (talks to GitHub), `sync.js` (when and what to sync) |
-| `js/ui/` | the screens and dialogs: header, tab bar, timer, scramble, statistics, chart, times list, solve and average dialogs, settings, plus shared dialogs, messages and icons |
+| `js/ui/` | the screens and dialogs: header, tab bar, timer, scramble, statistics, charts and their colors, times list, the Explore view and its histogram, solve and average dialogs, settings, plus shared dialogs, messages and icons |
 | `js/util/` | small helpers: time formatting, page elements, events, ids, base64url |
 | `js/vendor/cubing/` | a copy of cubing.js 0.66.1 (scrambles and scramble pictures), made by `tools/vendor-cubing.mjs` |
 | `js/vendor/qrcode.js` | QR code generator for pairing devices |

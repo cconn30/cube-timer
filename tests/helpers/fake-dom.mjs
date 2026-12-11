@@ -1,9 +1,10 @@
 // A small fake DOM for testing the UI modules in Node: enough for js/ui/log-view.js,
-// solve-dialog.js, dialog.js, toast.js and icons.js. It models only what they use:
-// elements with attributes, classes, dataset, inline style properties and a value; event
-// listeners with bubbling; focus and blur; <dialog> showModal() and close(); and simple
-// selectors (one compound of a tag, #id, .class, [attr] or [attr="value"], or a comma list
-// of them).
+// stats-view.js, average-dialog.js, solve-dialog.js, dialog.js, toast.js and icons.js, and
+// (with the browser stand-ins their tests add) chart-view.js, histogram.js and
+// explore-dialog.js. It models only what they use: elements with attributes, classes,
+// dataset, inline style properties and a value; event listeners with bubbling; focus and
+// blur (with focusin and focusout); <dialog> showModal() and close(); and simple selectors
+// (one compound of a tag, #id, .class, [attr] or [attr="value"], or a comma list of them).
 //
 // installFakeDom() puts document, Node, Element, HTMLElement, Text, DOMParser,
 // MutationObserver and requestAnimationFrame on globalThis and returns a function that puts
@@ -14,7 +15,8 @@
 // typeInto(), commit(), leave() and press() act like a user. A field remembers its value
 // when it gets focus (and at each commit), and 'change' fires only when the value differs
 // from that one, before 'blur', as in browsers (the HTML "focus update steps"). When 'blur'
-// fires, document.activeElement has already moved off the field.
+// fires, document.activeElement has already moved off the field. pick() chooses an option
+// of a <select>, pointTo() moves the mouse, and keyDown() presses a key on an element.
 
 export class FakeEvent {
   constructor(type, init = {}) {
@@ -27,6 +29,8 @@ export class FakeEvent {
     this.ctrlKey = !!init.ctrlKey;
     this.metaKey = !!init.metaKey;
     this.shiftKey = !!init.shiftKey;
+    this.pointerType = init.pointerType ?? '';
+    this.relatedTarget = init.relatedTarget ?? null;
     this.defaultPrevented = false;
     this._stop = false;
     this.target = null;
@@ -105,6 +109,11 @@ class Node {
   }
   append(...nodes) {
     for (const n of nodes) this.appendChild(typeof n === 'string' ? new Text(n) : n);
+  }
+  prepend(...nodes) {
+    const items = nodes.map((n) => (typeof n === 'string' ? new Text(n) : n));
+    const ref = this.childNodes.find((c) => !items.includes(c)) ?? null;
+    for (const n of items) this.insertBefore(n, ref);
   }
   replaceChildren(...nodes) {
     for (const c of [...this.childNodes]) this._detach(c);
@@ -390,17 +399,22 @@ class Element extends Node {
     const doc = globalThis.document;
     const prev = doc._active;
     if (prev === this) return;
-    // Focus moves first: when the old element gets 'blur', it is no longer active.
+    // Focus moves first: when the old element gets 'blur', it is no longer active. As in
+    // browsers: blur, focusout (bubbles), focus, focusin (bubbles); focusout and focusin
+    // name the other element as relatedTarget.
     doc._active = this;
     this._committedValue = this._value;
     prev?.dispatchEvent(new FakeEvent('blur'));
+    prev?.dispatchEvent(new FakeEvent('focusout', { bubbles: true, relatedTarget: this }));
     this.dispatchEvent(new FakeEvent('focus'));
+    this.dispatchEvent(new FakeEvent('focusin', { bubbles: true, relatedTarget: prev }));
   }
   blur() {
     const doc = globalThis.document;
     if (doc._active === this) {
       doc._active = null;
       this.dispatchEvent(new FakeEvent('blur'));
+      this.dispatchEvent(new FakeEvent('focusout', { bubbles: true }));
     }
   }
   click() {
@@ -425,6 +439,7 @@ class Document extends Node {
   constructor() {
     super();
     this._active = null;
+    this._hovered = null; // under the mouse pointer (pointTo)
     this.documentElement = new HTMLElement('html');
     this.appendChild(this.documentElement);
     this.body = new HTMLElement('body');
@@ -533,4 +548,43 @@ export function press(button) {
   if (isField(from) && from !== button) leave(from, button);
   else button.focus();
   button.click();
+}
+
+/**
+ * The user chooses `value` in the <select> `select`: it takes focus, then 'change' (only when
+ * the value differs, as in browsers). The fake <select> does not check that an option with
+ * that value exists: the caller does.
+ */
+export function pick(select, value) {
+  select.focus();
+  if (select.value === String(value)) return;
+  select.value = String(value);
+  select.dispatchEvent(new FakeEvent('change', { bubbles: true }));
+}
+
+/**
+ * The mouse moves onto `el` (null: off the page). As in browsers, the element it leaves gets
+ * 'pointerout' and the new one 'pointerover', both bubbling, each naming the other as
+ * relatedTarget. A pointer over an element that was removed from the page leaves it without
+ * any event, as in browsers.
+ * @param {Element|null} el
+ * @param {string} [pointerType='mouse']
+ */
+export function pointTo(el, pointerType = 'mouse') {
+  const doc = globalThis.document;
+  const from = doc._hovered?.isConnected ? doc._hovered : null;
+  doc._hovered = el;
+  if (from === el) return;
+  from?.dispatchEvent(new FakeEvent('pointerout', { bubbles: true, pointerType, relatedTarget: el }));
+  el?.dispatchEvent(new FakeEvent('pointerover', { bubbles: true, pointerType, relatedTarget: from }));
+}
+
+/**
+ * The user presses `key` while `el` has focus: 'keydown' on it (bubbling).
+ * @returns {FakeEvent} the event, to check defaultPrevented
+ */
+export function keyDown(el, key, init = {}) {
+  const event = new FakeEvent('keydown', { bubbles: true, key, ...init });
+  el.dispatchEvent(event);
+  return event;
 }

@@ -305,6 +305,25 @@ function bestEntry(series, end = series.length) {
 
 // ---- Summary statistics ------------------------------------------------------------------------
 
+/**
+ * Sample standard deviation (n - 1) of the values that are not DNF, or null when fewer
+ * than 2 are. Rounded like a mean (`round`) so it displays with the same precision.
+ */
+function sampleSd(values, round) {
+  let count = 0;
+  let sum = 0;
+  for (const v of values) {
+    if (v === DNF) continue;
+    count++;
+    sum += v;
+  }
+  if (count < 2) return null;
+  const avg = sum / count;
+  let squares = 0;
+  for (const v of values) if (v !== DNF) squares += (v - avg) ** 2;
+  return round(Math.sqrt(squares / (count - 1)), 1);
+}
+
 /** count, dnf, mean, sd, best and worst of a list of single values. */
 function summarizeSingles(values, round) {
   let dnf = 0;
@@ -318,19 +337,11 @@ function summarizeSingles(values, round) {
     if (worst === null || value > worst.value) worst = { value, index };
   });
   const solved = values.length - dnf;
-  let sd = null;
-  if (solved >= 2) {
-    const avg = sum / solved;
-    let squares = 0;
-    for (const v of values) if (v !== DNF) squares += (v - avg) ** 2;
-    // Rounded like a mean so it displays with the same precision.
-    sd = round(Math.sqrt(squares / (solved - 1)), 1);
-  }
   return {
     count: values.length,
     dnf,
     mean: solved > 0 ? round(sum, solved) : null,
-    sd,
+    sd: sampleSd(values, round),
     best,
     worst,
   };
@@ -447,10 +458,15 @@ function markTrimmed(entries, trim) {
  * @param {number} endIndex  index of the window's last solve
  * @param {{decimals?: 2|3}} [opts]
  * @returns {{key: string, n: number, value: number,
- *   entries: {solve: object, index: number, value: number, trimmed: boolean}[]} | null}
+ *   entries: {solve: object, index: number, value: number, trimmed: boolean}[],
+ *   best: number, worst: number, dnf: number, trimmed: number, sd: number|null} | null}
  *   entries are in solve order; `trimmed` marks the trimCount(n) best and trimCount(n)
- *   worst entries ('mo' keys trim nothing). null for Multi-Blind, an unknown key, or a
- *   window that does not fit in `solves`.
+ *   worst entries ('mo' keys trim nothing). Over the whole window: best is the lowest
+ *   value (DNF when all are DNF), worst the highest (DNF when any is DNF), dnf the number
+ *   of DNFs, trimmed the number of entries not counted (2 x trimCount(n) for 'ao', 0 for
+ *   'mo'), and sd the sample standard deviation of the counted entries, rounded like
+ *   computeStats().sd (null when the value is DNF or fewer than 2 entries count).
+ *   null for Multi-Blind, an unknown key, or a window that does not fit in `solves`.
  */
 export function averageDetail(solves, ev, key, endIndex, { decimals = 2 } = {}) {
   const stat = parseStatKey(key);
@@ -465,9 +481,103 @@ export function averageDetail(solves, ev, key, endIndex, { decimals = 2 } = {}) 
   }));
   const values = entries.map((entry) => entry.value);
   const round = meanRounder(ev.kind, decimals);
-  if (stat.kind === 'mo') return { key, n: stat.n, value: plainMean(values, round), entries };
-  markTrimmed(entries, trimCount(stat.n));
-  return { key, n: stat.n, value: trimmedMean(values, stat.n, round), entries };
+  const trim = stat.kind === 'ao' ? trimCount(stat.n) : 0;
+  let value;
+  if (stat.kind === 'mo') {
+    value = plainMean(values, round);
+  } else {
+    markTrimmed(entries, trim);
+    value = trimmedMean(values, stat.n, round);
+  }
+  // Counted entries are never DNF unless the value is: DNFs are the first to be trimmed.
+  const counted = entries.filter((entry) => !entry.trimmed).map((entry) => entry.value);
+  return {
+    key,
+    n: stat.n,
+    value,
+    entries,
+    best: values.reduce((a, b) => Math.min(a, b)),
+    worst: values.reduce((a, b) => Math.max(a, b)),
+    dnf: values.filter((v) => v === DNF).length,
+    trimmed: 2 * trim,
+    sd: value === DNF ? null : sampleSd(counted, round),
+  };
+}
+
+// ---- Ranges and records (the Explore view) -------------------------------------------------
+
+/**
+ * Summary of the single values of a range of solves:
+ * { count, dnf, best, bestIndex, worst, worstIndex, mean, sd, median }.
+ * count includes the DNFs. best, worst, mean, sd and median cover the finite values only:
+ * null when there are none (sd also with fewer than 2). best is the fastest and worst the
+ * slowest finite value, the earliest one on ties; indexes are relative to `values`.
+ * mean, sd and median (the middle value, or the mean of the two middle ones) are rounded
+ * like computeStats() rounds means for the event kind: format them with `average: true`.
+ * @param {ArrayLike<number>} values  solveValue() numbers (Infinity = DNF); anything that
+ *   is not a finite non-negative number counts as DNF
+ * @param {{kind: string}} ev  event from js/events.js
+ * @param {{decimals?: 2|3}} [opts]  the decimals the values were made with
+ * @returns {{count: number, dnf: number, best: number|null, bestIndex: number|null,
+ *   worst: number|null, worstIndex: number|null, mean: number|null, sd: number|null,
+ *   median: number|null}}
+ */
+export function summaryOf(values, ev, { decimals = 2 } = {}) {
+  const clean = Array.from(values, asValue);
+  const round = meanRounder(ev.kind, decimals);
+  let dnf = 0;
+  let sum = 0;
+  let bestIndex = null;
+  let worstIndex = null;
+  clean.forEach((v, i) => {
+    if (v === DNF) {
+      dnf++;
+      return;
+    }
+    sum += v;
+    if (bestIndex === null || v < clean[bestIndex]) bestIndex = i;
+    if (worstIndex === null || v > clean[worstIndex]) worstIndex = i;
+  });
+  const finite = clean.length - dnf;
+  return {
+    count: clean.length,
+    dnf,
+    best: bestIndex === null ? null : clean[bestIndex],
+    bestIndex,
+    worst: worstIndex === null ? null : clean[worstIndex],
+    worstIndex,
+    mean: finite > 0 ? round(sum, finite) : null,
+    sd: sampleSd(clean, round),
+    median: medianOf(clean, round),
+  };
+}
+
+/** Median of the values that are not DNF (null without any), rounded with `round`. */
+function medianOf(values, round) {
+  const sorted = Float64Array.from(values.filter((v) => v !== DNF)).sort();
+  if (sorted.length === 0) return null;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? round(sorted[mid], 1) : round(sorted[mid - 1] + sorted[mid], 2);
+}
+
+/**
+ * Records in a series: every finite value strictly lower than all earlier finite values,
+ * oldest first. null (not enough solves) and non-finite (DNF) never set a record, and a
+ * value that only equals the record is not a new one. The first finite value is the
+ * first record (previous: null).
+ * @param {ArrayLike<number|null>} values  e.g. stats.rolling.ao5 or the single values
+ * @returns {{index: number, value: number, previous: number|null}[]}
+ */
+export function recordsOf(values) {
+  const records = [];
+  let previous = null;
+  for (let index = 0; index < values.length; index++) {
+    const value = values[index];
+    if (!Number.isFinite(value) || (previous !== null && value >= previous)) continue;
+    records.push({ index, value, previous });
+    previous = value;
+  }
+  return records;
 }
 
 // ---- Multi-Blind ranking and personal bests ---------------------------------------------------
@@ -490,6 +600,26 @@ export function compareMbld(a, b) {
     Math.floor(a.t / 1000) - Math.floor(b.t / 1000) ||
     unsolved(a) - unsolved(b)
   );
+}
+
+/**
+ * Multi-Blind records: each non-DNF attempt that beats every earlier non-DNF attempt by
+ * compareMbld (an attempt that only ties with the record is not a new one); the first
+ * non-DNF attempt is the first record.
+ * @param {object[]} solves  Multi-Blind solves, oldest first
+ * @returns {{index: number, previousIndex: number|null}[]}  previousIndex: the record it
+ *   beat (null for the first)
+ */
+export function multiBlindRecords(solves) {
+  const records = [];
+  let best = null;
+  for (let index = 0; index < solves.length; index++) {
+    const solve = solves[index];
+    if (isMbldDnf(solve) || (best !== null && compareMbld(solve, solves[best]) >= 0)) continue;
+    records.push({ index, previousIndex: best });
+    best = index;
+  }
+  return records;
 }
 
 /** True when `candidate` improves on an existing (finite) record. */

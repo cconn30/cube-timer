@@ -23,6 +23,7 @@ import { mountStatsView } from './ui/stats-view.js';
 import { mountLogView } from './ui/log-view.js';
 import { openSolveDialog } from './ui/solve-dialog.js';
 import { openAverageDialog } from './ui/average-dialog.js';
+import { openExploreDialog } from './ui/explore-dialog.js';
 import { openSettings } from './ui/settings-dialog.js';
 
 const ACTIVE_TIMER_STATES = new Set(['inspecting', 'holding', 'ready', 'running']);
@@ -293,6 +294,16 @@ async function main() {
 
     openSolve: (id) => openSolveDialog(ctx, id),
     openAverage: (key, endIndex) => openAverageDialog(ctx, key, endIndex),
+    // tab: 'progress' | 'distribution' | 'records'; index: a solve to select; window:
+    // { from, to } to show and highlight. Indexes are into view.solves().
+    openExplore({ tab = 'progress', index = null, window = null } = {}) {
+      // Multi-Blind results rank by cubes solved before time, so charts of times would mislead.
+      if (view.event().kind === 'mbld') {
+        toast('Explore is not available for Multi-Blind.');
+        return null;
+      }
+      return openExploreDialog(ctx, { tab, index, window });
+    },
     openSettings: (tab) => openSettings(ctx, tab),
 
     setTab(tab) {

@@ -9,15 +9,18 @@ import {
   rolling,
   computeStats,
   averageDetail,
+  summaryOf,
+  recordsOf,
   isMbldDnf,
   mbldPoints,
   compareMbld,
+  multiBlindRecords,
   personalBests,
 } from '../js/stats.js';
 import { getEvent } from '../js/events.js';
 
 const TIME = getEvent('333'); // stats: mo3 ao5 ao12 ao50 ao100 ao1000
-const BIG = getEvent('666'); // stats: mo3 ao5 ao12 ao50 ao100
+const BIG = getEvent('666'); // a mean-of-3 event, with the same stats
 const BLD = getEvent('333bf');
 const FMC = getEvent('333fm');
 const MBLD = getEvent('333mbf');
@@ -87,6 +90,13 @@ function bruteStat(window, key, kind, decimals) {
 function bruteRolling(values, key, kind = 'time', decimals = 2) {
   const n = Number(key.slice(2));
   return values.map((_, i) => (i < n - 1 ? null : bruteStat(values.slice(i - n + 1, i + 1), key, kind, decimals)));
+}
+
+/** Sample standard deviation (n - 1) of times under 10 minutes, rounded like their mean. */
+function referenceSd(values, decimals = 2) {
+  const avg = values.reduce((a, b) => a + b, 0) / values.length;
+  const sd = Math.sqrt(values.reduce((a, v) => a + (v - avg) ** 2, 0) / (values.length - 1));
+  return decimals === 3 ? Math.round(sd) : Math.round(sd / 10) * 10;
 }
 
 function assertSameSeries(actual, expected, label) {
@@ -496,6 +506,188 @@ test('averageDetail for Fewest Moves', () => {
   const detail = averageDetail(solves, FMC, 'ao5', 4);
   assert.equal(detail.value, 28.33);
   assert.deepEqual(trimmedIndexes(detail), [2, 3]);
+  assert.deepEqual([detail.best, detail.worst, detail.dnf, detail.trimmed], [25, 33, 0, 2]);
+  // σ of the counted 28, 30 and 27 moves: sqrt(4.667 / 2) = 1.528, in hundredths of a move.
+  assert.equal(detail.sd, 1.53);
+});
+
+/** The fields averageDetail() adds for the average dialog, as a list. */
+const extras = (detail) => [detail.best, detail.worst, detail.dnf, detail.trimmed, detail.sd];
+
+test('averageDetail: best, worst, DNFs, results not counted and σ of an ao5 with one DNF', () => {
+  const detail = averageDetail(timedSolves([12000, DNF, 10000, 15000, 11000]), TIME, 'ao5', 4);
+  assert.deepEqual(Object.keys(detail), ['key', 'n', 'value', 'entries', 'best', 'worst', 'dnf', 'trimmed', 'sd']);
+  assert.equal(detail.value, 12670);
+  // The DNF is the worst result. σ of the three counted results, 12.00, 15.00 and 11.00:
+  // sqrt(8666666.67 / 2) = 2081.67 ms, rounded like the average.
+  assert.deepEqual(extras(detail), [10000, DNF, 1, 2, 2080]);
+  const clean = averageDetail(timedSolves([12000, 13000, 10000, 15000, 11000]), TIME, 'ao5', 4);
+  assert.deepEqual(extras(clean), [10000, 15000, 0, 2, 1000], 'without a DNF the worst is the slowest time');
+});
+
+test('averageDetail: an ao5 with two DNFs is a DNF average without σ', () => {
+  const two = averageDetail(timedSolves([DNF, 12000, 10000, DNF, 11000]), TIME, 'ao5', 4);
+  assert.equal(two.value, DNF);
+  assert.deepEqual(extras(two), [10000, DNF, 2, 2, null]);
+  const all = averageDetail(timedSolves([DNF, DNF, DNF, DNF, DNF]), TIME, 'ao5', 4);
+  assert.deepEqual(extras(all), [DNF, DNF, 5, 2, null], 'only DNFs: the best is a DNF too');
+});
+
+test('averageDetail: a mean of 3 counts every result', () => {
+  const mo3 = averageDetail(timedSolves([12000, 11000, 13000]), TIME, 'mo3', 2);
+  assert.equal(mo3.value, 12000);
+  assert.deepEqual(extras(mo3), [11000, 13000, 0, 0, 1000]);
+  const dnf = averageDetail(timedSolves([12000, DNF, 13000]), TIME, 'mo3', 2);
+  assert.equal(dnf.value, DNF);
+  assert.deepEqual(extras(dnf), [12000, DNF, 1, 0, null]);
+  // σ is rounded like the mean: to hundredths with 2 decimals, to milliseconds with 3.
+  const solves = timedSolves([12345, 12346, 12350]);
+  assert.equal(averageDetail(solves, TIME, 'mo3', 2).sd, 10); // 12.34, 12.34, 12.35: σ 5.77 ms
+  assert.equal(averageDetail(solves, TIME, 'mo3', 2, { decimals: 3 }).sd, 3); // σ 2.65 ms
+});
+
+test('averageDetail: ao12, ao100 and ao1000 leave out 2, 10 and 100 results', () => {
+  // The best (10.00) and the DNF are not counted: σ of 10.50 to 15.00 in steps of 0.50.
+  const times = [12000, 10000, 15000, DNF, 11000, 13000, 14000, 12500, 11500, 13500, 10500, 14500];
+  const ao12 = averageDetail(timedSolves(times), TIME, 'ao12', 11);
+  assert.equal(ao12.value, 12750);
+  assert.deepEqual(extras(ao12), [10000, DNF, 1, 2, 1510]); // sqrt(20625000 / 9) = 1513.8 ms
+
+  const values = randomTimes(1200, 0.02, 32);
+  const solves = timedSolves(values);
+  for (const [key, end, trimmed] of [['ao100', 150, 10], ['ao1000', 1199, 100]]) {
+    const detail = averageDetail(solves, TIME, key, end);
+    const window = values.slice(end - detail.n + 1, end + 1);
+    assert.notEqual(detail.value, DNF, `${key}: a window that counts`);
+    assert.equal(detail.trimmed, trimmed, key);
+    assert.equal(detail.dnf, window.filter((v) => v === DNF).length, key);
+    assert.equal(detail.best, Math.min(...window), key);
+    assert.equal(detail.worst, Math.max(...window), key);
+    const counted = detail.entries.filter((e) => !e.trimmed).map((e) => e.value);
+    assert.equal(counted.length, detail.n - trimmed, key);
+    assert.equal(detail.sd, referenceSd(counted), key);
+  }
+});
+
+// ---- ranges and records (the Explore view) ---------------------------------------------------
+
+/** mean, sd and median of a summaryOf() result. */
+const rounded = ({ mean, sd, median }) => ({ mean, sd, median });
+
+test('summaryOf: count, DNFs, best, worst, mean, σ and median of a range', () => {
+  const values = [12000, 11000, DNF, 13000, 10000, 12500, 11500];
+  const summary = summaryOf(values, TIME);
+  assert.deepEqual(summary, {
+    count: 7,
+    dnf: 1,
+    best: 10000,
+    bestIndex: 4,
+    worst: 13000, // the slowest time, not the DNF
+    worstIndex: 3,
+    mean: 11670,
+    sd: 1080,
+    median: 11750, // between 11.50 and 12.00
+  });
+  // mean and σ are those of computeStats() for the same solves.
+  const stats = computeStats(timedSolves(values), TIME);
+  assert.equal(summary.mean, stats.mean);
+  assert.equal(summary.sd, stats.sd);
+});
+
+test('summaryOf: no results, only DNFs, one result', () => {
+  const nothing = { count: 0, dnf: 0, best: null, bestIndex: null, worst: null, worstIndex: null, mean: null, sd: null, median: null };
+  assert.deepEqual(summaryOf([], TIME), nothing);
+  assert.deepEqual(summaryOf([DNF, DNF, DNF], TIME), { ...nothing, count: 3, dnf: 3 });
+  assert.deepEqual(summaryOf([DNF, 12340], TIME), {
+    count: 2,
+    dnf: 1,
+    best: 12340,
+    bestIndex: 1,
+    worst: 12340,
+    worstIndex: 1,
+    mean: 12340,
+    sd: null, // needs two results
+    median: 12340,
+  });
+});
+
+test('summaryOf: the median of an odd and of an even number of results', () => {
+  assert.equal(summaryOf([13000, 10000, 12000], TIME).median, 12000);
+  assert.equal(summaryOf([DNF, 13000, DNF, 10000, 12000], TIME).median, 12000, 'DNFs are left out');
+  assert.equal(summaryOf([13000, 10000, 12000, 11000], TIME).median, 11500);
+  assert.equal(summaryOf([20000, DNF, 10000], TIME).median, 15000);
+});
+
+test('summaryOf: mean, σ and median are rounded like averages (2 or 3 decimals, Fewest Moves)', () => {
+  // 12.34 and 12.35: the mean and median 12.345 round half up to 12.35; σ 7.07 ms to 0.01.
+  assert.deepEqual(rounded(summaryOf([12340, 12350], TIME)), { mean: 12350, sd: 10, median: 12350 });
+  // With 3 decimals the millisecond stays: 12.3415 -> 12.342, σ 2.12 ms -> 2 ms.
+  assert.deepEqual(rounded(summaryOf([12340, 12343], TIME, { decimals: 3 })), { mean: 12342, sd: 2, median: 12342 });
+  assert.deepEqual(rounded(summaryOf([12340, 12343], TIME)), { mean: 12340, sd: 0, median: 12340 });
+  // Over 10 minutes means round to whole seconds: 10:13.50 -> 10:14.
+  assert.deepEqual(rounded(summaryOf([612000, 615000], TIME)), { mean: 614000, sd: 2120, median: 614000 });
+  // Fewest Moves: hundredths of a move.
+  const fmc = summaryOf([28, 30, 25, 33, 27, DNF], FMC);
+  assert.deepEqual(fmc, { count: 6, dnf: 1, best: 25, bestIndex: 2, worst: 33, worstIndex: 3, mean: 28.6, sd: 3.05, median: 28 });
+  assert.deepEqual(rounded(summaryOf([25, 26], FMC)), { mean: 25.5, sd: 0.71, median: 25.5 });
+  assert.deepEqual(rounded(summaryOf([25, 26, 26], FMC)), { mean: 25.67, sd: 0.58, median: 26 });
+});
+
+test('summaryOf: the earliest of equal results, indexes into the values given, any array-like', () => {
+  const ties = summaryOf([11000, 10000, 12000, 10000, 12000], TIME);
+  assert.deepEqual([ties.bestIndex, ties.worstIndex], [1, 2]);
+  const part = summaryOf([15000, 9000, 12000, 11000, 14000].slice(2), TIME);
+  assert.deepEqual([part.best, part.bestIndex, part.worst, part.worstIndex], [11000, 1, 14000, 2]);
+  const typed = summaryOf(Float64Array.from([12000, DNF, 10000]), TIME);
+  assert.deepEqual([typed.count, typed.dnf, typed.best, typed.bestIndex, typed.mean], [3, 1, 10000, 2, 11000]);
+  // Anything that is not a finite, non-negative number counts as DNF.
+  assert.deepEqual([summaryOf([12000, null, NaN, -5, undefined], TIME).dnf, summaryOf(['12000'], TIME).dnf], [4, 1]);
+});
+
+test('recordsOf: each result better than every earlier one, oldest first', () => {
+  const values = [null, null, 12000, 13000, 11000, 11000, DNF, 10500, 12000];
+  assert.deepEqual(recordsOf(values), [
+    { index: 2, value: 12000, previous: null },
+    { index: 4, value: 11000, previous: 12000 },
+    { index: 7, value: 10500, previous: 11000 },
+  ]);
+});
+
+test('recordsOf: nulls, DNFs and ties never set a record', () => {
+  assert.deepEqual(recordsOf([]), []);
+  assert.deepEqual(recordsOf([null, null, null]), []);
+  assert.deepEqual(recordsOf([DNF, DNF, DNF]), []);
+  assert.deepEqual(recordsOf([12000, 12000, 12000]), [{ index: 0, value: 12000, previous: null }]);
+  // After only DNFs, the first finite result is the first record.
+  assert.deepEqual(recordsOf([DNF, null, DNF, 15000, DNF, 14990]), [
+    { index: 3, value: 15000, previous: null },
+    { index: 5, value: 14990, previous: 15000 },
+  ]);
+  // Anything that is not a finite number is skipped.
+  assert.deepEqual(recordsOf([NaN, undefined, '9000', -Infinity, 9000]), [{ index: 4, value: 9000, previous: null }]);
+});
+
+test('recordsOf matches a brute-force reference on singles and every rolling statistic', () => {
+  const values = randomTimes(1200, 0.03, 33);
+  const stats = computeStats(timedSolves(values), TIME);
+  const reference = (series) => {
+    const list = Array.from(series);
+    const records = [];
+    list.forEach((value, i) => {
+      if (!Number.isFinite(value)) return;
+      const earlier = list.slice(0, i).filter((v) => Number.isFinite(v));
+      if (earlier.every((v) => value < v)) records.push({ index: i, value, previous: earlier.length ? Math.min(...earlier) : null });
+    });
+    return records;
+  };
+  assert.deepEqual(recordsOf(Float64Array.from(values)), reference(values), 'singles');
+  for (const key of TIME.stats) {
+    const records = recordsOf(stats.rolling[key]);
+    assert.deepEqual(records, reference(stats.rolling[key]), key);
+    assert.ok(records.length > 1 || key === 'ao1000', `${key}: several records`);
+    // The last record is the best value the statistics table shows.
+    assert.equal(records.at(-1)?.value, stats.rows.find((row) => row.key === key).best, key);
+  }
 });
 
 // ---- Multi-Blind ----------------------------------------------------------------------------------
@@ -537,6 +729,56 @@ test('compareMbld: more points, then less time (whole seconds), then fewer unsol
   assert.ok(compareMbld(e, f) < 0); // any valid result beats a DNF
   assert.equal(compareMbld(f, g), 0);
   assert.equal(compareMbld(a, mbldSolve(8, 9, 3252990)), 0);
+});
+
+test('multiBlindRecords: each attempt that beats every earlier one by the WCA ranking', () => {
+  const solves = [
+    mbldSolve(2, 5, 1500000), // 0: DNF
+    mbldSolve(5, 6, 3000000), // 1: 4 points in 50:00, the first record
+    mbldSolve(5, 6, 3100000), // 2: 4 points, slower
+    mbldSolve(5, 6, 3000500), // 3: 4 points in the same second: a tie is not a record
+    mbldSolve(6, 7, 3500000), // 4: 5 points
+    mbldSolve(1, 2, 600000), // 5: DNF
+    mbldSolve(6, 6, 3600000), // 6: 6 points
+    mbldSolve(9, 9, 1000000, -1), // 7: DNF (penalty)
+    mbldSolve(6, 6, 3500000), // 8: 6 points, faster
+  ];
+  assert.deepEqual(multiBlindRecords(solves), [
+    { index: 1, previousIndex: null },
+    { index: 4, previousIndex: 1 },
+    { index: 6, previousIndex: 4 },
+    { index: 8, previousIndex: 6 },
+  ]);
+});
+
+test('multiBlindRecords: fewer unsolved cubes break a tie; DNFs alone set no record', () => {
+  // 7 points in 54:12 both times, the second with every cube solved.
+  const tie = [mbldSolve(8, 9, 3252340), mbldSolve(7, 7, 3252990)];
+  assert.deepEqual(multiBlindRecords(tie), [
+    { index: 0, previousIndex: null },
+    { index: 1, previousIndex: 0 },
+  ]);
+  assert.deepEqual(multiBlindRecords([]), []);
+  assert.deepEqual(multiBlindRecords([mbldSolve(1, 2, 600000), mbldSolve(9, 9, 3600000, -1)]), []);
+  // Random attempts against a brute-force reference.
+  const random = prng(34);
+  const attempts = Array.from({ length: 300 }, () => {
+    const attempted = 2 + Math.floor(random() * 10);
+    const solved = Math.floor(random() * (attempted + 1));
+    return mbldSolve(solved, attempted, 600000 + Math.floor(random() * 3000000), random() < 0.05 ? -1 : 0);
+  });
+  const expected = [];
+  attempts.forEach((attempt, i) => {
+    if (isMbldDnf(attempt)) return;
+    if (attempts.slice(0, i).every((earlier) => isMbldDnf(earlier) || compareMbld(attempt, earlier) < 0)) {
+      expected.push({ index: i, previousIndex: expected.at(-1)?.index ?? null });
+    }
+  });
+  const records = multiBlindRecords(attempts);
+  assert.deepEqual(records, expected);
+  assert.ok(records.length > 2);
+  // The last record is the best attempt.
+  assert.equal(compareMbld(attempts[records.at(-1).index], [...attempts].sort(compareMbld)[0]), 0);
 });
 
 // ---- personal bests ---------------------------------------------------------------------------
@@ -605,6 +847,15 @@ test('personalBests agrees with full recomputation on random sequences', () => {
       return old !== null && old !== DNF && now < old;
     });
     assert.deepEqual(personalBests(before, after, TIME), expected, `length ${len}, inserted at ${at}`);
+  }
+});
+
+test('personalBests reports every statistic up to ao1000, for mean-of-3 events too', () => {
+  for (const ev of [TIME, BIG, BLD, FMC]) {
+    // 1,001 results, each better than the one before: the last one improves every record.
+    const solves = Array.from({ length: 1001 }, (_, i) => solve(ev.id, ev.kind === 'fmc' ? 2000 - i : 30000 - 10 * i));
+    assert.ok(ev.stats.includes('ao1000'), ev.id);
+    assert.deepEqual(pbsOf(solves, ev), ['single', ...ev.stats], ev.id);
   }
 });
 

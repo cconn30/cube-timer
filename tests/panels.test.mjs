@@ -1,7 +1,10 @@
-// The times list and the solve dialog (js/ui/log-view.js, js/ui/solve-dialog.js; DESIGN.md
-// 11.4): personal-best markers, the # column, the penalty buttons of a DNF entered without
-// a time, and Multi-Blind cube counts that a re-render must not undo. Runs the real modules
-// in the fake DOM over a real Store (MemoryBackend) and real Settings, wired like js/main.js.
+// The times list, the statistics panel, the solve dialog and the average dialog
+// (js/ui/log-view.js, stats-view.js, solve-dialog.js, average-dialog.js; DESIGN.md 11.4):
+// personal-best markers, the # column, the penalty buttons of a DNF entered without a time,
+// Multi-Blind cube counts that a re-render must not undo; a row for every statistic, the
+// average column menus, sorting, the chart highlights, and the average dialog's spread line,
+// note and "Show on chart". Runs the real modules in the fake DOM over a real Store
+// (MemoryBackend) and real Settings, wired like js/main.js.
 //
 // What only a browser can show is not tested here: how wide the digits of a real font are,
 // and whether the page itself scrolls. The # column and the screen reader notes are checked
@@ -10,7 +13,7 @@
 import { describe, test, before, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { installFakeDom, typeInto, leave, press, FakeEvent } from './helpers/fake-dom.mjs';
+import { installFakeDom, typeInto, leave, press, pick, pointTo, keyDown, FakeEvent } from './helpers/fake-dom.mjs';
 
 /** Let promise chains, queued re-renders and store writes run. */
 async function settle() {
@@ -20,35 +23,45 @@ async function settle() {
 let app;
 let restoreDom = () => {};
 
+/** Load the modules under test (once). */
+async function loadApp() {
+  if (app) return;
+  // js/ui/icons.js needs a DOMParser while it loads.
+  const restore = installFakeDom();
+  try {
+    const [logView, statsView, solveDialog, averageDialog, store, settings, stats, events, bus] = await Promise.all([
+      import('../js/ui/log-view.js'),
+      import('../js/ui/stats-view.js'),
+      import('../js/ui/solve-dialog.js'),
+      import('../js/ui/average-dialog.js'),
+      import('../js/store.js'),
+      import('../js/settings.js'),
+      import('../js/stats.js'),
+      import('../js/events.js'),
+      import('../js/util/bus.js'),
+    ]);
+    app = {
+      mountLogView: logView.mountLogView,
+      mountStatsView: statsView.mountStatsView,
+      openSolveDialog: solveDialog.openSolveDialog,
+      openAverageDialog: averageDialog.openAverageDialog,
+      trimNote: averageDialog.trimNote,
+      openStore: store.openStore,
+      MemoryBackend: store.MemoryBackend,
+      Settings: settings.Settings,
+      computeStats: stats.computeStats,
+      personalBests: stats.personalBests,
+      solveValue: stats.solveValue,
+      getEvent: events.getEvent,
+      Emitter: bus.Emitter,
+    };
+  } finally {
+    restore();
+  }
+}
+
 describe('times list and solve dialog', () => {
-  before(async () => {
-    // js/ui/icons.js needs a DOMParser while it loads.
-    const restore = installFakeDom();
-    try {
-      const [logView, solveDialog, store, settings, stats, events, bus] = await Promise.all([
-        import('../js/ui/log-view.js'),
-        import('../js/ui/solve-dialog.js'),
-        import('../js/store.js'),
-        import('../js/settings.js'),
-        import('../js/stats.js'),
-        import('../js/events.js'),
-        import('../js/util/bus.js'),
-      ]);
-      app = {
-        mountLogView: logView.mountLogView,
-        openSolveDialog: solveDialog.openSolveDialog,
-        openStore: store.openStore,
-        MemoryBackend: store.MemoryBackend,
-        Settings: settings.Settings,
-        computeStats: stats.computeStats,
-        personalBests: stats.personalBests,
-        getEvent: events.getEvent,
-        Emitter: bus.Emitter,
-      };
-    } finally {
-      restore();
-    }
-  });
+  before(loadApp);
   beforeEach(() => {
     restoreDom = installFakeDom();
   });
@@ -302,29 +315,564 @@ describe('times list and solve dialog', () => {
   });
 });
 
+describe('statistics panel, times list menus and the average dialog', () => {
+  before(loadApp);
+  beforeEach(() => {
+    restoreDom = installFakeDom();
+  });
+  afterEach(() => restoreDom());
+
+  const active = () => globalThis.document.activeElement;
+
+  // ---- the statistics panel -------------------------------------------------------------
+
+  test('the statistics table has a row for every statistic the event tracks; one without enough solves says how many more it needs', async () => {
+    const log = await openLog({ withStats: true });
+    assert.equal(log.statsPanel.querySelector('.stats-body').textContent, 'No solves in this session yet.');
+
+    for (const t of [12000, 11000, 13000, 10000, 14000, 12500, 11500]) await log.add(1, t);
+    const rows = log.statsRows();
+    assert.deepEqual(
+      rows.map((row) => row[0]),
+      ['single', 'mo3', 'ao5', 'ao12', 'ao50', 'ao100', 'ao1000'],
+    );
+    assert.deepEqual(rows.slice(3), [
+      ['ao12', '5 more', '–', 'ao12: 5 more solves needed'],
+      ['ao50', '43 more', '–', 'ao50: 43 more solves needed'],
+      ['ao100', '93 more', '–', 'ao100: 93 more solves needed'],
+      ['ao1000', '993 more', '–', 'ao1000: 993 more solves needed'],
+    ]);
+    for (const key of ['single', 'mo3', 'ao5']) {
+      assert.ok(log.statButton(`${key}:current`) && log.statButton(`${key}:best`), `${key}: both values are buttons`);
+    }
+
+    for (const t of [12000, 11000, 13000, 10000]) await log.add(1, t);
+    assert.deepEqual(log.statsRows()[3], ['ao12', '1 more', '–', 'ao12: 1 more solve needed']);
+    await log.add(1, 12000);
+    assert.ok(log.statButton('ao12:current') && log.statButton('ao12:best'), 'ao12 from 12 solves on');
+    assert.deepEqual(log.statsRows()[4], ['ao50', '38 more', '–', 'ao50: 38 more solves needed']);
+  });
+
+  test('the Explore button shows from two solves on and opens Explore; Multi-Blind has none', async () => {
+    const log = await openLog({ withStats: true });
+    const explore = log.statsPanel.querySelector('.stats-explore');
+    assert.equal(explore.hidden, true, 'no solves');
+    await log.add(1, 12000);
+    assert.equal(explore.hidden, true, 'one solve: nothing to chart yet');
+    await log.add(1, 11000);
+    assert.equal(explore.hidden, false, 'two solves');
+    assert.equal(explore.textContent, 'Explore');
+    press(explore);
+    assert.deepEqual(log.calls, [['openExplore', undefined]]);
+
+    await log.showEvent('333mbf');
+    await log.add(1, 3_000_000, 0, { mb: [8, 9] });
+    await log.add(1, 3_100_000, 0, { mb: [7, 9] });
+    assert.equal(explore.hidden, true, 'Multi-Blind');
+  });
+
+  test('pointing at a value in the statistics table, or focusing it, marks its solves on the chart until the pointer or focus leaves', async () => {
+    const log = await openLog({ withStats: true });
+    // Solves 0-5. Best single: 9.00 (1). Best mo3: 10.67 (1-3). Best ao5: 11.67 (0-4).
+    for (const t of [12000, 9000, 13000, 10000, 14000, 12500]) await log.add(1, t);
+    log.takeHighlights();
+
+    pointTo(log.statButton('ao5:current'));
+    pointTo(log.statButton('single:best'));
+    pointTo(log.statButton('mo3:best'));
+    pointTo(log.statsPanel.querySelector('thead')); // off the values
+    pointTo(log.statButton('single:current'), 'touch'); // a tap opens the solve at once
+    pointTo(null, 'touch');
+    assert.deepEqual(log.takeHighlights(), [{ from: 1, to: 5 }, { from: 1, to: 1 }, { from: 1, to: 3 }, null]);
+
+    log.statButton('ao5:best').focus();
+    log.statButton('ao5:best').blur();
+    assert.deepEqual(log.takeHighlights(), [{ from: 0, to: 4 }, null]);
+
+    // The chart forgets its marks when the data changes: each render sends the mark again,
+    // for the solves the value stands for now, and null once the value is gone.
+    pointTo(log.statButton('ao5:current'));
+    await log.removeNewest();
+    await log.removeNewest(); // 4 solves: no ao5 any more
+    assert.deepEqual(log.takeHighlights(), [{ from: 1, to: 5 }, { from: 0, to: 4 }, null]);
+  });
+
+  test('the quick stats under the timer show the two averages picked for the times list', async () => {
+    const log = await openLog({ withStats: true });
+    for (let i = 0; i < 12; i++) await log.add(1, 10000 + i * 100);
+    assert.deepEqual(log.quickKeys(), ['ao5', 'ao12']);
+    pick(log.columnMenus()[0], 'mo3');
+    await settle();
+    assert.deepEqual(log.quickKeys(), ['mo3', 'ao12']);
+    press(log.quick.querySelector('button'));
+    assert.deepEqual(log.calls, [['openAverage', 'mo3', 11]]);
+  });
+
+  // ---- the times list: average columns ----------------------------------------------------
+
+  test("the average column headers are menus: a pick is shown in every row and saved for the event; picking the other column's average swaps the two", async () => {
+    const log = await openLog();
+    log.settings.set('statColumns', { 222: ['ao50', 'ao100'] }); // another event's columns
+    for (let i = 0; i < 13; i++) await log.add(1, 10000 + ((i * 7) % 5) * 500);
+    const [first, second] = log.columnMenus();
+    assert.equal(first.getAttribute('aria-label'), 'First average column');
+    assert.equal(second.getAttribute('aria-label'), 'Second average column');
+    for (const menu of [first, second]) {
+      assert.deepEqual(
+        [...menu.children].map((option) => option.getAttribute('value')),
+        ['mo3', 'ao5', 'ao12', 'ao50', 'ao100', 'ao1000'],
+      );
+    }
+    assert.deepEqual(log.headers(), ['#Number', 'time', 'ao5 (menu)', 'ao12 (menu)']);
+    const labels = (n) => log.row(n).averages.map((button) => button?.getAttribute('aria-label') ?? null);
+    assert.match(labels(13)[0], /^ao5 of solves 9–13: \d+\.\d\d$/);
+
+    pick(first, 'mo3');
+    await settle();
+    assert.deepEqual(log.settings.get('statColumns'), { 222: ['ao50', 'ao100'], 333: ['mo3', 'ao12'] });
+    assert.deepEqual(log.headers(), ['#Number', 'time', 'mo3 (menu)', 'ao12 (menu)']);
+    assert.equal(active(), first, 'the menu keeps focus');
+    assert.match(labels(13)[0], /^mo3 of solves 11–13: /);
+    assert.match(labels(13)[1], /^ao12 of solves 2–13: /);
+    assert.deepEqual(labels(11).map(Boolean), [true, false], 'no ao12 before the 12th solve: an empty cell');
+    assert.equal(log.row(11).cells[1].textContent, '');
+
+    pick(second, 'mo3');
+    await settle();
+    assert.deepEqual(log.settings.get('statColumns'), { 222: ['ao50', 'ao100'], 333: ['ao12', 'mo3'] });
+    assert.deepEqual(log.headers(), ['#Number', 'time', 'ao12 (menu)', 'mo3 (menu)']);
+    assert.match(labels(13)[0], /^ao12 of solves 2–13: /);
+    assert.match(labels(13)[1], /^mo3 of solves 11–13: /);
+  });
+
+  test('after a choice with the mouse or a finger, a menu hands the keyboard back to the page, like the header pickers; keyboard users keep their focus', async () => {
+    const log = await openLog();
+    for (let i = 0; i < 12; i++) await log.add(1, 10000 + i * 100);
+    const body = globalThis.document.body;
+    const pointerDown = (el) => el.dispatchEvent(new FakeEvent('pointerdown', { bubbles: true }));
+    const menus = [log.sortMenu(), ...log.columnMenus()];
+    const [sort, first, second] = menus;
+
+    pointerDown(sort);
+    pick(sort, 'oldest');
+    assert.equal(active(), body, 'sort menu: the next Space goes to the page');
+    pointerDown(first);
+    pick(first, 'mo3');
+    assert.equal(active(), body, 'column menu');
+    await settle();
+    assert.deepEqual(log.headers(), ['#Number', 'time', 'mo3 (menu)', 'ao12 (menu)']);
+
+    second.focus();
+    keyDown(second, 'ArrowDown');
+    pick(second, 'ao50');
+    assert.equal(active(), second, 'a keyboard choice keeps the focus');
+    pointerDown(sort);
+    keyDown(sort, 'ArrowDown'); // the menu was opened with the mouse, the choice made with keys
+    pick(sort, 'fastest');
+    assert.equal(active(), sort);
+  });
+
+  test('Multi-Blind shows its points instead of averages, without menus', async () => {
+    const log = await openLog({ eventId: '333mbf' });
+    await log.add(1, 3_000_000, 0, { mb: [8, 9] });
+    assert.deepEqual(log.headers(), ['#Number', 'result', 'points']);
+    assert.equal(log.columnMenus().length, 0);
+    assert.equal(log.row(1).cells[0].textContent, '7');
+  });
+
+  test('an average in a row opens its breakdown, for the window that ends at that solve; a click elsewhere in the row opens the solve', async () => {
+    const log = await openLog();
+    for (const t of [12000, 11000, 13000, 10000, 14000, 12500]) await log.add(1, t);
+    const newest = log.row(6);
+    assert.equal(newest.averages[0].getAttribute('aria-label'), 'ao5 of solves 2–6: 12.17');
+    assert.equal(newest.averages[0].textContent, '12.17');
+    assert.equal(newest.averages[1], null, 'no ao12 yet');
+    assert.equal(newest.cells[1].textContent, '');
+    assert.equal(log.row(4).averages[0], null, 'no ao5 before the 5th solve');
+
+    press(newest.averages[0]);
+    press(log.row(5).averages[0]);
+    assert.deepEqual(log.calls, [['openAverage', 'ao5', 5], ['openAverage', 'ao5', 4]]);
+
+    log.calls.length = 0;
+    newest.tr.children[0].click(); // the # cell
+    log.row(4).cells[0].click(); // an empty average cell
+    press(newest.open);
+    assert.deepEqual(log.calls, [['openSolve', newest.id], ['openSolve', log.row(4).id], ['openSolve', newest.id]]);
+  });
+
+  test('arrow keys move between the buttons of the list: Up and Down keep the column, Left and Right move along the row', async () => {
+    const log = await openLog();
+    for (const t of [12000, 11000, 13000, 10000, 14000, 12500]) await log.add(1, t);
+    log.row(6).open.focus();
+    assert.equal(keyDown(active(), 'ArrowRight').defaultPrevented, true, 'the key is used');
+    assert.equal(active(), log.row(6).averages[0]);
+    keyDown(active(), 'ArrowDown');
+    assert.equal(active(), log.row(5).averages[0], 'the same average, one row down');
+    keyDown(active(), 'ArrowDown');
+    assert.equal(active(), log.row(4).open, 'a row without that average: its result');
+    keyDown(active(), 'ArrowUp');
+    assert.equal(active(), log.row(5).open);
+    assert.equal(keyDown(active(), 'ArrowLeft').defaultPrevented, false, 'nothing left of the result');
+    assert.equal(active(), log.row(5).open);
+    keyDown(active(), 'ArrowRight');
+    assert.equal(keyDown(active(), 'ArrowRight').defaultPrevented, false, 'no second average yet');
+    assert.equal(active(), log.row(5).averages[0]);
+  });
+
+  // ---- the times list: sorting ------------------------------------------------------------
+
+  test('the sort menu orders the list: newest or oldest first, fastest first (DNFs last, ties newest first), or best average first (rows without one last)', async () => {
+    const log = await openLog();
+    // Solves 1-7: 12.00, DNF, 10.00, 11.00, 10.00, DNF, 9.50.
+    // ao5 of solves 1-5: 11.00, of 2-6: DNF (two DNFs), of 3-7: 10.33.
+    for (const [t, p] of [[12000, 0], [9000, -1], [10000, 0], [11000, 0], [10000, 0], [8000, -1], [9500, 0]]) {
+      await log.add(1, t, p);
+    }
+    const menu = log.sortMenu();
+    assert.equal(menu.getAttribute('aria-label'), 'Sort times');
+    assert.deepEqual(log.sortChoices(), [
+      'newest=Newest first',
+      'oldest=Oldest first',
+      'fastest=Fastest first',
+      'stat:ao5=Best ao5 first',
+      'stat:ao12=Best ao12 first',
+    ]);
+    assert.equal(log.sortShown(), 'Newest first');
+    assert.deepEqual(log.numbers(), [7, 6, 5, 4, 3, 2, 1]);
+    assert.equal(log.table().getAttribute('aria-label'), 'Times, newest first');
+
+    const sortBy = (value) => {
+      pick(menu, value);
+      return log.numbers();
+    };
+    assert.deepEqual(sortBy('oldest'), [1, 2, 3, 4, 5, 6, 7]);
+    assert.equal(log.table().getAttribute('aria-label'), 'Times, oldest first');
+    assert.deepEqual(sortBy('fastest'), [7, 5, 3, 4, 1, 6, 2]);
+    assert.deepEqual(sortBy('stat:ao5'), [7, 5, 6, 4, 3, 2, 1]);
+    assert.equal(log.sortShown(), 'Best ao5 first');
+    assert.equal(log.table().getAttribute('aria-label'), 'Times, best ao5 first');
+    assert.deepEqual(
+      log.rows().map((row) => row.result),
+      ['9.50', '10.00', 'DNF', '11.00', '10.00', 'DNF', '12.00'],
+      'each row keeps its own result',
+    );
+    assert.deepEqual(sortBy('stat:ao12'), [7, 6, 5, 4, 3, 2, 1], 'no ao12 yet: newest first');
+
+    // An average still opens the window that ends at its own solve.
+    sortBy('stat:ao5');
+    press(log.row(5).averages[0]);
+    assert.deepEqual(log.calls, [['openAverage', 'ao5', 4]]);
+  });
+
+  test('"Show more" follows the sort order', async () => {
+    const log = await openLog();
+    await log.importSolves(1, 150);
+    const ev = app.getEvent('333');
+    const values = log.view.solves().map((solve) => app.solveValue(solve, ev, 2));
+    const fastest = values
+      .map((_, i) => i)
+      .sort((a, b) => values[a] - values[b] || b - a)
+      .map((i) => i + 1);
+    /** from, from ± 1, ..., to */
+    const count = (from, to) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => (from < to ? from + i : from - i));
+
+    pick(log.sortMenu(), 'fastest');
+    assert.deepEqual(log.numbers(), fastest.slice(0, 100));
+    assert.equal(log.more().textContent, 'Show more (50 not shown)');
+    press(log.more());
+    assert.deepEqual(log.numbers(), fastest);
+    assert.equal(log.more().hidden, true);
+
+    pick(log.sortMenu(), 'oldest');
+    assert.deepEqual(log.numbers(), count(1, 100), 'a new order starts at its first page');
+    assert.equal(log.more().textContent, 'Show more (50 newer)');
+    pick(log.sortMenu(), 'newest');
+    assert.deepEqual(log.numbers(), count(150, 51));
+    assert.equal(log.more().textContent, 'Show more (50 older)');
+  });
+
+  test('the sort is not saved: it stays through new solves, and is newest first again for another scope or event', async () => {
+    const log = await openLog();
+    for (const t of [12000, 11000, 13000]) await log.add(1, t);
+    pick(log.sortMenu(), 'fastest');
+    await log.add(1, 10500);
+    assert.equal(log.sortMenu().value, 'fastest');
+    assert.deepEqual(log.numbers(), [4, 2, 1, 3]);
+
+    await log.showAll();
+    assert.equal(log.sortMenu().value, 'newest');
+    assert.equal(log.sortShown(), 'Newest first');
+    assert.deepEqual(log.numbers(), [4, 3, 2, 1]);
+
+    pick(log.sortMenu(), 'oldest');
+    await log.showEvent('222');
+    assert.equal(log.sortMenu().value, 'newest');
+    assert.equal(log.table().getAttribute('aria-label'), 'Times, newest first');
+  });
+
+  test('sorting by an average that leaves the columns sorts by the one that took its place', async () => {
+    const log = await openLog();
+    for (let i = 0; i < 12; i++) await log.add(1, 10000 + i * 100);
+    pick(log.sortMenu(), 'stat:ao12');
+    const [first, second] = log.columnMenus();
+    pick(second, 'ao50');
+    await settle();
+    assert.equal(log.sortShown(), 'Best ao50 first');
+    assert.equal(log.table().getAttribute('aria-label'), 'Times, best ao50 first');
+    assert.deepEqual(log.sortChoices().slice(3), ['stat:ao5=Best ao5 first', 'stat:ao50=Best ao50 first']);
+
+    pick(first, 'ao50'); // swaps the columns: ao50 is still one of them
+    await settle();
+    assert.equal(log.sortMenu().value, 'stat:ao50');
+    assert.deepEqual(log.sortChoices().slice(3), ['stat:ao50=Best ao50 first', 'stat:ao5=Best ao5 first']);
+  });
+
+  test('Multi-Blind sorts newest or oldest first, or by the best result', async () => {
+    const log = await openLog({ eventId: '333mbf' });
+    await log.add(1, 3_000_000, 0, { mb: [5, 6] }); // 4 points
+    await log.add(1, 2_000_000, 0, { mb: [1, 4] }); // DNF
+    await log.add(1, 3_300_000, 0, { mb: [7, 8] }); // 6 points in 55:00
+    await log.add(1, 3_000_000, 0, { mb: [7, 8] }); // 6 points in 50:00
+    assert.deepEqual(log.sortChoices(), ['newest=Newest first', 'oldest=Oldest first', 'best=Best first']);
+    pick(log.sortMenu(), 'best');
+    assert.deepEqual(log.numbers(), [4, 3, 1, 2]);
+    assert.equal(log.table().getAttribute('aria-label'), 'Times, best first');
+  });
+
+  // ---- the times list: chart highlights -----------------------------------------------------
+
+  test('pointing at a row, or focusing it, marks that solve on the chart, and an average its window; nothing stays marked', async () => {
+    const log = await openLog();
+    for (const t of [12000, 11000, 13000, 10000, 14000, 12500]) await log.add(1, t);
+    log.takeHighlights();
+
+    pointTo(log.row(6).tr.children[0]); // the # cell of solve 6 (index 5)
+    pointTo(log.row(6).averages[0]); // its ao5: solves 2-6
+    pointTo(log.row(6).open.querySelector('.log-time')); // back on the row
+    pointTo(log.row(5).cells[0]); // next to an average, in the row of solve 5
+    pointTo(log.table().querySelector('thead')); // off the rows
+    pointTo(log.row(6).tr, 'touch'); // a tap opens the solve at once
+    pointTo(null, 'touch');
+    assert.deepEqual(log.takeHighlights(), [{ from: 5, to: 5 }, { from: 1, to: 5 }, { from: 5, to: 5 }, { from: 4, to: 4 }, null]);
+
+    log.row(5).open.focus();
+    keyDown(active(), 'ArrowRight'); // its ao5: solves 1-5
+    log.row(5).averages[0].blur();
+    assert.deepEqual(log.takeHighlights(), [{ from: 4, to: 4 }, { from: 0, to: 4 }, null]);
+
+    // The pointer wins over focus, and focus counts again once the pointer leaves.
+    log.row(5).open.focus();
+    pointTo(log.row(6).open);
+    pointTo(null);
+    log.row(5).open.blur();
+    assert.deepEqual(log.takeHighlights(), [{ from: 4, to: 4 }, { from: 5, to: 5 }, { from: 4, to: 4 }, null]);
+  });
+
+  test('the focus a click leaves on a button marks nothing, also when a closing dialog gives it back', async () => {
+    // The fake DOM has no :focus-visible, and the views then count every focus (as in an
+    // old browser). A click's focus does not match it.
+    const clickFocus = (el) => {
+      const matches = el.matches.bind(el);
+      el.matches = (selector) => selector !== ':focus-visible' && matches(selector);
+      el.focus();
+    };
+    const log = await openLog({ withStats: true });
+    for (const t of [12000, 11000, 13000, 10000, 14000, 12500]) await log.add(1, t);
+    const dialog = globalThis.document.createElement('button'); // stands in for a dialog's button
+    globalThis.document.body.append(dialog);
+    log.takeHighlights();
+
+    for (const button of [log.row(6).averages[0], log.row(5).open, log.statButton('ao5:current')]) {
+      clickFocus(button);
+      button.click();
+      dialog.focus(); // the dialog opens
+      button.focus(); // and closes: the button gets its focus back
+    }
+    await log.add(1, 9000); // the views render again
+    assert.deepEqual(log.takeHighlights(), []);
+    assert.deepEqual(
+      log.calls.map((call) => call[0]),
+      ['openAverage', 'openSolve', 'openAverage'],
+    );
+  });
+
+  test('after new data the list sends its mark again (the chart forgot it), and null when the marked row is gone', async () => {
+    const log = await openLog();
+    for (const t of [12000, 11000, 13000, 10000, 14000, 12500]) await log.add(1, t);
+    pointTo(log.row(5).open);
+    await log.add(1, 9000);
+    assert.deepEqual(log.takeHighlights(), [{ from: 4, to: 4 }, { from: 4, to: 4 }]);
+
+    pointTo(log.row(7).open);
+    await log.removeNewest(); // the row under the pointer is gone, without a pointerout
+    assert.deepEqual(log.takeHighlights(), [{ from: 6, to: 6 }, null]);
+    await log.add(1, 9000);
+    assert.deepEqual(log.takeHighlights(), [], 'nothing marked, nothing sent');
+  });
+
+  // ---- the average dialog -------------------------------------------------------------------
+
+  test('the average dialog shows the best and worst result and the spread, and says which results are not counted', async () => {
+    const avg = await averageApp({ results: [[12000], [9000, -1], [10000], [11000], [10000]] });
+    const d = avg.open('ao5', 4);
+    assert.equal(d.title(), 'Average of 5: 11.00');
+    assert.match(d.summary(), /^Solves 1–5 · /);
+    assert.equal(d.spread(), 'Best 10.00 · worst DNF · σ 1.00 · 1 DNF');
+    assert.equal(d.dialog.el.querySelector('.avg-spread').querySelector('abbr')?.getAttribute('title'), 'standard deviation');
+    assert.equal(d.note(), 'Results in parentheses are not counted (the best and the worst).');
+    assert.deepEqual(d.trimmed(), [false, true, true, false, false]);
+    assert.deepEqual(d.actions(), ['Show on chart', 'Copy', 'Close']);
+    d.dialog.close();
+
+    const dnf = (await averageApp({ results: [[12000], [9000, -1], [10000], [11000, -1], [10000]] })).open('ao5', 4);
+    assert.equal(dnf.title(), 'Average of 5: DNF');
+    assert.equal(dnf.spread(), 'Best 10.00 · worst DNF · 2 DNF', 'no spread for a DNF average');
+    dnf.dialog.close();
+
+    const mean = (await averageApp({ results: [[12000], [11000], [10000]] })).open('mo3', 2);
+    assert.equal(mean.title(), 'Mean of 3: 11.00');
+    assert.equal(mean.spread(), 'Best 10.00 · worst 12.00 · σ 1.00');
+    assert.equal(mean.note(), null, 'a mean counts every result');
+    mean.dialog.close();
+  });
+
+  test('the note names how many results are not counted', () => {
+    const note = (which) => `Results in parentheses are not counted (${which}).`;
+    assert.equal(app.trimNote(5), note('the best and the worst'));
+    assert.equal(app.trimNote(12), note('the best and the worst'));
+    assert.equal(app.trimNote(50), note('the 3 best and 3 worst'));
+    assert.equal(app.trimNote(100), note('the 5 best and 5 worst'));
+    assert.equal(app.trimNote(1000), note('the 50 best and 50 worst'));
+  });
+
+  test('"Show on chart" closes the dialog and opens Explore on the solves of the window', async () => {
+    const avg = await averageApp({ results: Array.from({ length: 14 }, (_, i) => [10000 + i * 100]) });
+    const d = avg.open('ao12', 13);
+    press(d.action('Show on chart'));
+    assert.equal(d.dialog.el.open, false);
+    assert.deepEqual(avg.calls, [['openExplore', { window: { from: 2, to: 13 } }]]);
+  });
+
+  test('Copy still copies the breakdown and says so on its own button', async (t) => {
+    const copied = [];
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { clipboard: { writeText: async (text) => void copied.push(text) } },
+      configurable: true,
+      writable: true,
+    });
+    t.after(() => {
+      if (saved) Object.defineProperty(globalThis, 'navigator', saved);
+      else delete globalThis.navigator;
+    });
+    const d = (await averageApp({ results: [[12000], [11000], [13000], [10000], [14000]] })).open('ao5', 4);
+    press(d.action('Copy'));
+    await settle();
+    assert.deepEqual(copied, ['ao5: 12.00\n\n1. 12.00   R U 0\n2. 11.00   R U 1\n3. 13.00   R U 2\n4. (10.00)   R U 3\n5. (14.00)   R U 4']);
+    assert.deepEqual(d.actions(), ['Show on chart', 'Copied', 'Close']);
+    d.dialog.close();
+  });
+
+  test('the dialog follows a penalty change: the value, the spread and the results in parentheses', async () => {
+    const avg = await averageApp({ results: [[12000], [9000, -1], [10000], [11000], [10000]] });
+    const d = avg.open('ao5', 4);
+    await avg.store.update('avg-1', { p: 0 }); // the DNF becomes 9.00
+    await settle();
+    assert.equal(d.title(), 'Average of 5: 10.33');
+    assert.equal(d.spread(), 'Best 9.00 · worst 12.00 · σ 0.58');
+    assert.deepEqual(d.trimmed(), [true, true, false, false, false]);
+    d.dialog.close();
+  });
+
+  test('an average of 1000 lists every solve, built once and without a listener per item', async () => {
+    const results = Array.from({ length: 1000 }, (_, i) => [8000 + ((i * 6007) % 7000), i % 97 === 5 ? -1 : 0]);
+    const avg = await averageApp({ results });
+    const d = avg.open('ao1000', 999);
+    const items = d.items();
+    assert.equal(items.length, 1000);
+    assert.equal(d.trimmed().filter(Boolean).length, 100);
+    assert.equal(d.note(), 'Results in parentheses are not counted (the 50 best and 50 worst).');
+    assert.match(d.spread(), /^Best 8\.\d\d · worst DNF · σ \d+\.\d\d · 11 DNF$/);
+    assert.equal(
+      items.reduce((sum, li) => sum + listenerCount(li), 0),
+      0,
+      'one listener on the list serves every item',
+    );
+
+    await avg.store.update('avg-500', { p: 2000 });
+    await settle();
+    assert.ok(
+      d.items().every((li, i) => li === items[i]),
+      'a change patches the items in place',
+    );
+    d.dialog.close();
+  });
+});
+
+// ---- the stylesheets --------------------------------------------------------------------------
+
+test('no :has() rule styles elements picked with * (any element): Chrome would restyle the whole page at each change in a dialog', () => {
+  // With `body:has(> #timer-overlay:not([hidden])) :is(#toasts, #toasts *)`, Chrome restyled
+  // every element of the page at each change inside the Explore dialog, whose tooltips change
+  // on every frame: about 80 ms a frame with 2,100 rows in the times list.
+  const anyElement = styleRules()
+    .map((rule) => rule.selector)
+    .filter((selector) => afterHas(selector).includes('*'));
+  assert.deepEqual(anyElement, []);
+});
+
+/** The part of a selector after its last :has(...): the elements that :has() is a condition for. */
+function afterHas(selector) {
+  const at = selector.lastIndexOf(':has(');
+  if (at === -1) return '';
+  let depth = 0;
+  for (let i = at + ':has'.length; i < selector.length; i++) {
+    if (selector[i] === '(') depth++;
+    else if (selector[i] === ')' && --depth === 0) return selector.slice(i + 1);
+  }
+  return '';
+}
+
 // ---- the app around the views ---------------------------------------------------------------
 
-/**
- * The times list on a fresh store, with the view data and events wired as in js/main.js.
- * add() works like actions.addResult and remembers which solves got a personal-best toast
- * for 'single'.
- */
-async function openLog({ eventId = '333', scope = 'session' } = {}) {
-  // The view finds its panel by id: one times list per page.
-  assert.equal(globalThis.document.getElementById('log-panel'), null, 'one times list per test');
-  const panel = globalThis.document.createElement('section');
-  panel.id = 'log-panel';
-  globalThis.document.body.append(panel);
-  let clock = Date.UTC(2026, 10, 1, 12);
-  const store = await app.openStore({ backend: new app.MemoryBackend(), now: () => (clock += 60_000) });
+/** Settings kept in memory (a fresh, empty localStorage). */
+function memorySettings() {
   const saved = new Map();
-  const settings = new app.Settings({
+  return new app.Settings({
     getItem: (key) => saved.get(key) ?? null,
     setItem: (key, value) => saved.set(key, String(value)),
     removeItem: (key) => saved.delete(key),
   });
+}
+
+/**
+ * The times list on a fresh store, with the view data and events wired as in js/main.js;
+ * with `withStats`, the statistics panel and the quick stats too (the chart left out).
+ * add() works like actions.addResult and remembers which solves got a personal-best toast
+ * for 'single'. The views' calls of ctx.actions are kept in `calls`, and every 'highlight'
+ * bus event in `highlights`.
+ */
+async function openLog({ eventId = '333', scope = 'session', withStats = false } = {}) {
+  const doc = globalThis.document;
+  // The views find their panels by id: one of each per page.
+  assert.equal(doc.getElementById('log-panel'), null, 'one times list per test');
+  const panel = doc.createElement('section');
+  panel.id = 'log-panel';
+  doc.body.append(panel);
+  const statsPanel = withStats ? doc.createElement('section') : null;
+  const quick = withStats ? doc.createElement('div') : null;
+  if (withStats) {
+    statsPanel.id = 'stats-panel';
+    quick.id = 'quick-stats';
+    doc.body.append(statsPanel, quick);
+  }
+  let clock = Date.UTC(2026, 10, 1, 12);
+  const store = await app.openStore({ backend: new app.MemoryBackend(), now: () => (clock += 60_000) });
+  const settings = memorySettings();
   settings.patch({ eventId, scope });
-  const ev = app.getEvent(eventId);
+  let current = eventId; // the event shown (showEvent() changes it)
+  let ev = app.getEvent(eventId);
   const bus = new app.Emitter();
   const state = { eventId, session: 1 };
   await store.loadEvent(eventId);
@@ -335,7 +883,7 @@ async function openLog({ eventId = '333', scope = 'session' } = {}) {
   };
   function ensureCache() {
     if (cache) return cache;
-    const all = store.solves(eventId);
+    const all = store.solves(current);
     const solves = settings.get('scope') === 'all' ? all : all.filter((s) => s.s === state.session);
     cache = { all, solves, stats: null };
     return cache;
@@ -351,17 +899,28 @@ async function openLog({ eventId = '333', scope = 'session' } = {}) {
     event: () => ev,
   };
   store.on('change', ({ eventId: changed }) => {
-    if (changed !== eventId) return;
+    if (changed !== current) return;
     invalidate();
-    bus.emit('data', { eventId });
+    bus.emit('data', { eventId: changed });
   });
   settings.on('change', ({ key }) => {
     if (key !== 'decimals') return;
     invalidate();
-    bus.emit('data', { eventId });
+    bus.emit('data', { eventId: current });
   });
-  const ctx = { settings, store, bus, state, view, actions: { openSolve() {} } };
+  // What the views ask the app to do: ['openSolve', id], ['openAverage', key, endIndex] and
+  // ['openExplore', options].
+  const calls = [];
+  const actions = {
+    openSolve: (id) => calls.push(['openSolve', id]),
+    openAverage: (key, endIndex) => calls.push(['openAverage', key, endIndex]),
+    openExplore: (options) => calls.push(['openExplore', options]),
+  };
+  const highlights = []; // solves the chart is asked to mark: { from, to } or null
+  bus.on('highlight', (range) => highlights.push(range));
+  const ctx = { settings, store, bus, state, view, actions };
   app.mountLogView(ctx);
+  if (withStats) app.mountStatsView(ctx, { mountChart: () => ({ destroy() {} }) });
 
   const singles = new Set(); // solves whose toast named 'single'
   const emitScope = async () => {
@@ -371,13 +930,19 @@ async function openLog({ eventId = '333', scope = 'session' } = {}) {
   };
   const log = {
     panel,
+    statsPanel,
+    quick,
     store,
     settings,
+    view,
+    calls,
+    highlights,
     table: () => panel.querySelector('table'),
-    async add(session, t, p = 0) {
-      const before = store.solves(eventId).slice();
-      const solve = await store.add({ e: eventId, s: session, t, p, sc: '' });
-      const pbs = app.personalBests(before, store.solves(eventId), ev, { decimals: settings.get('decimals') });
+    /** A new result (`fields`: more of the solve record, such as Multi-Blind's mb). */
+    async add(session, t, p = 0, fields = {}) {
+      const before = store.solves(current).slice();
+      const solve = await store.add({ e: current, s: session, t, p, sc: '', ...fields });
+      const pbs = app.personalBests(before, store.solves(current), ev, { decimals: settings.get('decimals') });
       if (pbs.includes('single')) singles.add(solve.id);
       await settle();
       return { solve, pbs };
@@ -388,9 +953,14 @@ async function openLog({ eventId = '333', scope = 'session' } = {}) {
       clock += count * 1000;
       const list = Array.from({ length: count }, (_, i) => {
         const d = start + i * 1000;
-        return { id: `import-${start}-${i}`, e: eventId, s: session, t: 10000 + ((i * 7919) % 5000), p: 0, sc: '', d, u: d };
+        return { id: `import-${start}-${i}`, e: current, s: session, t: 10000 + ((i * 7919) % 5000), p: 0, sc: '', d, u: d };
       });
       await store.importSolves(list);
+      await settle();
+    },
+    /** Deletes the newest solve of the event. */
+    async removeNewest() {
+      await store.remove(store.solves(current).at(-1).id);
       await settle();
     },
     async showSession(n) {
@@ -402,6 +972,77 @@ async function openLog({ eventId = '333', scope = 'session' } = {}) {
       settings.set('scope', 'all');
       await emitScope();
     },
+    /** Another event, as actions.setEvent shows it. */
+    async showEvent(id) {
+      await store.loadEvent(id);
+      current = id;
+      ev = app.getEvent(id);
+      state.eventId = id;
+      settings.set('eventId', id);
+      invalidate();
+      bus.emit('event', { eventId: id });
+      await settle();
+    },
+    /** The 'highlight' events sent since the last call. */
+    takeHighlights: () => highlights.splice(0),
+
+    // ---- the times list's controls
+
+    sortMenu: () => panel.querySelector('.log-sort'),
+    /** What the sort menu shows: the label of its choice. */
+    sortShown() {
+      const menu = this.sortMenu();
+      const face = menu.parentNode.querySelector('.log-menu-face').textContent;
+      const option = [...menu.children].find((o) => o.getAttribute('value') === menu.value);
+      assert.equal(face, option?.textContent, 'the sort menu shows its choice');
+      return face;
+    },
+    /** The sort menu's choices, 'value=label'. */
+    sortChoices() {
+      return [...this.sortMenu().children].map((option) => `${option.getAttribute('value')}=${option.textContent}`);
+    },
+    /** The menus in the average column headers (none for Multi-Blind). */
+    columnMenus: () => panel.querySelectorAll('.log-col-select'),
+    /** The column headers: their text, or for a menu what it shows and " (menu)". */
+    headers() {
+      return this.table()
+        .querySelector('thead')
+        .querySelectorAll('th')
+        .map((th) => {
+          const menu = th.querySelector('select');
+          if (!menu) return th.textContent;
+          const face = th.querySelector('.log-menu-face').textContent;
+          assert.equal(face, menu.value, 'the menu shows its choice');
+          return `${face} (menu)`;
+        });
+    },
+    more: () => panel.querySelector('.log-more'),
+    /** The solve numbers of the rows shown, top to bottom. */
+    numbers() {
+      return this.rows().map((row) => Number(row.number));
+    },
+    /** The row of solve number `n`: its result button, its average cells and their buttons. */
+    row(n) {
+      const tr = panel.querySelectorAll('tr').find((el) => el.hasAttribute('data-id') && el.children[0].textContent === String(n));
+      assert.ok(tr, `the row of solve ${n} is shown`);
+      const cells = tr.querySelectorAll('.log-stat');
+      return { tr, id: tr.dataset.id, open: tr.querySelector('.log-open'), cells, averages: cells.map((cell) => cell.querySelector('button')) };
+    },
+
+    // ---- the statistics panel and the quick stats
+
+    /** The statistics table: [label, current, best] per row, plus the label of a "N more" cell. */
+    statsRows() {
+      return [...statsPanel.querySelector('tbody').children].map((tr) => {
+        const cells = [...tr.children].map((cell) => cell.textContent);
+        const more = tr.querySelector('.stat-more');
+        return more ? [...cells, more.getAttribute('aria-label')] : cells;
+      });
+    },
+    /** A value button of the statistics table: 'ao5:current', 'single:best', ... */
+    statButton: (key) => statsPanel.querySelector(`[data-focus-key="${key}"]`),
+    /** The statistics named in the quick stats. */
+    quickKeys: () => quick.querySelectorAll('.qs-key').map((el) => el.textContent),
     /**
      * The rows shown, newest first: number, result, whether the row has the personal-best
      * marker, and whether screen readers hear "personal best" on it (`note`).
@@ -508,6 +1149,68 @@ async function openSolve(eventId, fields) {
       await settle();
     },
   };
+}
+
+/**
+ * A store with one solve per [t, p] of `results` (ids 'avg-0', 'avg-1', ..., one minute
+ * apart, scrambles 'R U 0', 'R U 1', ...), and open(key, endIndex) for the average dialog
+ * over them. The dialog's calls of ctx.actions are kept in `calls`.
+ */
+async function averageApp({ eventId = '333', results }) {
+  const store = await app.openStore({ backend: new app.MemoryBackend() });
+  await store.loadEvent(eventId);
+  const start = Date.UTC(2026, 10, 1, 12);
+  await store.importSolves(
+    results.map(([t, p = 0], i) => {
+      const d = start + i * 60_000;
+      return { id: `avg-${i}`, e: eventId, s: 1, t, p, sc: `R U ${i}`, d, u: d };
+    }),
+  );
+  const bus = new app.Emitter();
+  store.on('change', ({ eventId: changed }) => {
+    if (changed === eventId) bus.emit('data', { eventId });
+  });
+  const calls = [];
+  const ctx = {
+    store,
+    bus,
+    settings: memorySettings(),
+    state: { eventId, session: 1 },
+    view: { event: () => app.getEvent(eventId), solves: () => store.solves(eventId) },
+    actions: {
+      openSolve: (id) => calls.push(['openSolve', id]),
+      openExplore: (options) => calls.push(['openExplore', options]),
+    },
+  };
+  return {
+    store,
+    calls,
+    open(key, endIndex) {
+      const dialog = app.openAverageDialog(ctx, key, endIndex);
+      assert.ok(dialog, `the ${key} dialog opens`);
+      const el = dialog.el;
+      const footer = () => [...el.querySelector('.dlg-actions').children];
+      return {
+        dialog,
+        title: () => el.querySelector('.dlg-title').textContent,
+        summary: () => el.querySelector('.avg-summary').textContent,
+        spread: () => el.querySelector('.avg-spread').textContent,
+        note: () => el.querySelector('.avg-note')?.textContent ?? null,
+        /** The footer buttons' labels. */
+        actions: () => footer().map((button) => button.textContent),
+        action: (label) => footer().find((button) => button.textContent === label),
+        items: () => el.querySelectorAll('.avg-item'),
+        /** Per solve of the window: whether it is shown in parentheses (not counted). */
+        trimmed: () => el.querySelectorAll('.avg-item').map((li) => li.classList.contains('is-trimmed')),
+      };
+    },
+  };
+}
+
+/** Event listeners on `node` and everything inside it. */
+function listenerCount(node) {
+  const own = [...node._listeners.values()].reduce((sum, list) => sum + list.length, 0);
+  return node.childNodes.reduce((sum, child) => sum + listenerCount(child), own);
 }
 
 // ---- a model of the stylesheets --------------------------------------------------------------

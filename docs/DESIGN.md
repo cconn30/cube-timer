@@ -44,7 +44,7 @@ Already written (read them; do not modify unless you own them):
 
 | File | Purpose |
 | --- | --- |
-| `js/events.js` | the 18 events (17 WCA + FTO) and their metadata; `logColumns(ev)` |
+| `js/events.js` | the 18 events (17 WCA + FTO) and their metadata; `logColumns(ev)`; `columnsFor(ev, chosen)` and `chartSeriesFor(ev, chartSeries, statColumns)` (the user's two averages and the chart's lines, 11.4) with their checks `isStatColumns` and `isChartSeries` (`tests/events.test.mjs`) |
 | `js/settings.js` | settings model, presets, `applyTheme()`, sync config storage |
 | `js/config.js` | deploy-time constants (`DEFAULT_DATA_REPO`, `APP_VERSION`, ...) |
 | `js/util/bus.js` | `Emitter` (on / once / off / emit) |
@@ -70,7 +70,7 @@ To be built (owner = work package in section 15):
 | `js/vendor/cubing/**` (cubing.js 0.66.1, already present), `tools/vendor-cubing.mjs` | integrator | vendored, never edited |
 | `js/ui/settings-dialog.js`, `js/data-io.js`, `js/vendor/qrcode.js`, `css/settings.css`, `tests/settings.test.mjs`, `tests/data-io.test.mjs` | P6 settings UI | `data-io.js` pure |
 | `index.html`, `js/boot-theme.js`, `css/base.css`, `js/ui/header.js`, `js/ui/tabbar.js` | P7 shell | – |
-| `js/ui/stats-view.js`, `js/ui/average-dialog.js`, `js/ui/log-view.js`, `js/ui/solve-dialog.js`, `js/ui/chart-view.js`, `css/panels.css`, `tests/chart.test.mjs`, `tests/panels.test.mjs`, `tests/solve-dialog.test.mjs` (DOM tests on the fake DOM in `tests/helpers/fake-dom.mjs`) | P8 panels | – |
+| `js/ui/stats-view.js`, `js/ui/average-dialog.js`, `js/ui/log-view.js`, `js/ui/solve-dialog.js`, `js/ui/chart-view.js`, `js/ui/chart-colors.js`, `js/ui/explore-dialog.js`, `js/ui/histogram.js`, `css/panels.css`, `css/chart.css`, `css/explore.css`, `tests/chart.test.mjs`, `tests/chart-colors.test.mjs`, `tests/explore.test.mjs`, `tests/explore-dialog.test.mjs`, `tests/panels.test.mjs`, `tests/solve-dialog.test.mjs` (DOM tests on the fake DOM in `tests/helpers/fake-dom.mjs`) | P8 panels | `chart-colors.js` pure |
 | `sw.js`, `manifest.webmanifest`, `icons/*`, `tools/make-icons.mjs`, `README.md`, `docs/data-repo-README.md`, `.nojekyll`, `tests/sw.test.mjs` | P9 pwa | – |
 | `js/main.js`, `tests/pairing.test.mjs` (tests of `js/pairing.js` and `js/util/base64url.js`, both already written) | integrator | – |
 
@@ -252,7 +252,8 @@ export function computeStats(solves, ev, { decimals = 2 } = {})
 //   sd,                               // sample standard deviation (n - 1) of non-DNF values (null if < 2)
 //   best:  { value, index } | null,   // best single (index into `solves`)
 //   worst: { value, index } | null,   // worst single (DNF counts as worst)
-//   rows: [{ key, n, current, best, bestIndex }], // one per ev.stats key with count >= n;
+//   rows: [{ key, n, current, best, bestIndex }], // one per ev.stats key with count >= n
+//                                     // (the stats table still shows a row for every key, 11.4);
 //                                     // current = stat over the last n; best = min over all
 //                                     // windows (DNF only if every window is DNF; ties keep the
 //                                     // EARLIEST window); bestIndex = index of the window's LAST solve
@@ -264,9 +265,33 @@ export function computeStats(solves, ev, { decimals = 2 } = {})
 
 export function averageDetail(solves, ev, key, endIndex, { decimals = 2 } = {})
 // The window of stat `key` ending at endIndex (inclusive).
-// { key, n, value, entries: [{ solve, index, value, trimmed }] } where `trimmed` marks the
-// trimCount(n) best and trimCount(n) worst entries (ties broken by earliest index).
-// 'mo' keys trim nothing.
+// { key, n, value, entries: [{ solve, index, value, trimmed }], best, worst, dnf, trimmed, sd }
+// where each entry's `trimmed` marks the trimCount(n) best and trimCount(n) worst entries (ties
+// broken by earliest index). 'mo' keys trim nothing. Over the whole window: best = the lowest
+// value (DNF when all are DNF), worst = the highest (DNF when any is DNF), dnf = number of DNFs,
+// trimmed (a number) = entries not counted (2 x trimCount(n) for 'ao', 0 for 'mo'), sd = sample
+// standard deviation of the counted entries, rounded like computeStats().sd (null when the
+// average is DNF or fewer than 2 entries count). null for Multi-Blind, an unknown key, or a
+// window that does not fit.
+
+export function summaryOf(values, ev, { decimals = 2 } = {})
+// Summary of the single values of a range (solveValue() numbers, Infinity = DNF), for the
+// Explore view: { count, dnf, best, bestIndex, worst, worstIndex, mean, sd, median }.
+// count includes the DNFs; the rest covers the finite values only (null when there are none,
+// sd also below 2). worst is the slowest finite value; ties keep the earliest; indexes are
+// relative to `values`. mean, sd and median (the middle value, or the mean of the two middle
+// ones) are rounded like computeStats() rounds means: format them with `average: true`.
+
+export function recordsOf(values)
+// Records in a series (the single values, or stats.rolling[key]), oldest first:
+// [{ index, value, previous }] for every finite value strictly lower than all earlier finite
+// values. null (not enough solves) and DNF never set a record, and a tie is not a new one.
+// The first finite value is the first record (previous: null).
+
+export function multiBlindRecords(solves)
+// Multi-Blind records: [{ index, previousIndex }] for each non-DNF attempt that beats every
+// earlier non-DNF attempt by compareMbld (a tie is not a new one); the first non-DNF attempt
+// is the first record (previousIndex: null).
 
 export function isMbldDnf(solve)        // p === -1, or points < 0, or solved <= 1 (WCA 9f12c:
                                         // 1/2 is DNF, 2/4 = 0 points is valid, 2/5 is DNF)
@@ -676,7 +701,8 @@ ctx = {
     setEvent(eventId), setScope(scope), selectSession(n), newSession(), deleteSession(),
     newScramble(), addResult({ t, p, mb?, m?, c? }),
     setPenalty(id, p), setComment(id, c), deleteSolve(id),
-    openSolve(id), openAverage(key, endIndex), openSettings(tab?), setTab(tab),
+    openSolve(id), openAverage(key, endIndex), openExplore({ tab, index, window }?),
+    openSettings(tab?), setTab(tab),
   },
   // setEvent: only the latest pick counts (picking the event on screen again drops a switch
   //   still loading). A switch still loading is dropped if an attempt starts or a result is
@@ -685,6 +711,11 @@ ctx = {
   //   left idle ('' if none had been shown yet); a typed result with the scramble on screen now.
   // setPenalty: for a lacksTime() solve (3.1) it refuses anything but DNF and shows the toast
   //   "This DNF was entered without a time, so it stays a DNF." (Fewest Moves: "move count").
+  // openExplore({ tab = 'progress', index = null, window = null } = {}): calls
+  //   openExploreDialog(ctx, opts) (11.6) and returns its handle. tab: 'progress' |
+  //   'distribution' | 'records'; index: a solve to select; window: { from, to } to show and
+  //   highlight (indexes into view.solves(), both ends included). For Multi-Blind it shows the
+  //   toast "Explore is not available for Multi-Blind." and returns null.
 }
 ```
 
@@ -700,8 +731,12 @@ ctx = {
 | `timer` | `{ state, prev }` | timer state changed |
 | `tab` | `{ tab }` | mobile tab changed |
 | `sync` | `status` | sync status changed (mirrors `sync.on('status')`) |
+| `highlight` | `{ from, to }` or `null` | a value in the stats table or the times list is pointed at (mouse or pen) or has keyboard focus: its solves, indexes into `view.solves()` (one solve: `from === to`); `null` once nothing is. The sidebar chart draws it (11.4) |
 
 UI modules re-render from `ctx.view` on `event`, `scope`, `data`; they never cache solves.
+Consumers of `highlight` ignore a range outside the current solves. The sidebar chart drops its
+highlight on `event`, `scope` and `data`, and the stats table and times list send theirs again
+after each re-render.
 
 ### 9.3 Keyboard shortcuts (handled in `js/main.js`, ignored while typing / dialogs / timer not idle / saving)
 
@@ -716,6 +751,18 @@ not replayed once the save is done), because until the new solve is saved they w
 previous one. Keys with Ctrl or Meta, auto-repeats, IME composition and a key the timer already
 handled (`defaultPrevented`) are ignored. Use `e.code` for Alt combinations (macOS Alt produces
 symbols).
+
+A focused button, menu (`<select>`) or chart outside a dialog does not count as typing
+(`isTextEntryTarget()`): like qqtimer, Space always works the timer and these keys still act on
+the solve on screen. That includes the 1.1 panel controls (the times list's column and sort
+menus, its average buttons, the stats panel's Explore button, the sidebar chart). Enter and the
+arrow keys stay with the focused control. While the sidebar chart shows its keyboard cursor (after
+Tab or an arrow key), it also keeps the Explore chart's zoom keys (`+`, `=`, `-`, `_`, `0`) and
+does nothing with them, so they cannot change a penalty by mistake; the cursor goes away with the
+next solve, the mouse, or focus moving on. The timer sees Space first (6.2: a keydown listener on
+`window` in the capture phase that calls `preventDefault()`), so Space on a button that a click
+left focused starts a solve and does not press the button again. A menu gives focus back to the
+page after a mouse or touch choice, as the header's pickers do.
 
 ### 9.4 One tab at a time (`js/main.js`)
 
@@ -962,13 +1009,13 @@ Icon + short label per state: off "Sync off" (cloud-off), idle "Synced" (cloud-c
   <div id="app" data-tab="timer">
     <header id="header"></header>            <!-- js/ui/header.js -->
     <aside id="sidebar">
-      <section id="stats-panel"></section>   <!-- stats table + chart (P8) -->
+      <section id="stats-panel"></section>   <!-- stats table + chart + Explore button (P8) -->
       <section id="log-panel"></section>     <!-- times list (P8) -->
     </aside>
     <main id="main">
       <section id="scramble-panel"></section>        <!-- P5 -->
       <section id="timer-panel"></section>           <!-- P4: tap-and-hold area on phones -->
-      <section id="quick-stats"></section>           <!-- P8: compact current single/ao5/ao12 -->
+      <section id="quick-stats"></section>           <!-- P8: the two chosen averages, current -->
       <section id="scramble-image-panel"></section>  <!-- P5 -->
     </main>
     <nav id="tabbar"></nav>                  <!-- js/ui/tabbar.js; phones only -->
@@ -989,7 +1036,10 @@ Icon + short label per state: off "Sync off" (cloud-off), idle "Synced" (cloud-c
   scramble, image, quick stats, tab bar, toasts); the timer stays centered. Fade 120 ms (none
   with `prefers-reduced-motion`). Whatever the focus-mode setting, while `#timer-overlay` is
   shown (an attempt is underway), `#toasts` is hidden and ignores taps (css/base.css). This is
-  needed because the stack can sit in the top layer, above the overlay.
+  needed because the stack can sit in the top layer, above the overlay. That rule names
+  `#toasts` and `.toast`: a `:has()` rule whose subject can be any element (`#toasts *`) makes
+  Chrome restyle the whole page at each change in a dialog, which made the Explore charts slow
+  (a test in `tests/panels.test.mjs` checks every stylesheet for this).
 - **Toasts:** `#toasts` starts in `<body>` (see above). Where the Popover API exists, it is a
   manual popover while it holds toasts, so a new toast is drawn above open dialogs. A modal
   dialog makes everything outside it inert. So while one is open, js/ui/toast.js moves the stack
@@ -1042,35 +1092,120 @@ Event/session controls are disabled while the timer is active.
 
 ### 11.4 Panels (P8)
 
-- `#stats-panel` (`js/ui/stats-view.js`): table with rows `single` + each `ev.stats` row that has
-  enough solves; columns *current* and *best*; footer "N solves (k DNF) · mean · σ"; success
-  rate for blindfolded events; Multi-Blind shows best result, attempts and success rate instead.
-  Every non-empty cell is a button opening `ctx.actions.openAverage(key, endIndex)` (`single` opens
-  the solve). Below: the chart (`js/ui/chart-view.js`) - canvas line chart of singles (dots) and the
-  first two `ev.stats` rolling series, theme colors from CSS variables, HiDPI-aware, redraws on
-  data/theme/resize, downsamples above ~1500 points, DNFs drawn as marks at the top.
-- `#quick-stats` (also `stats-view.js`): one line, e.g. `ao5 12.01 · ao12 12.40` (current values).
-- `#log-panel` (`js/ui/log-view.js`): header "Times (N)" and the scope; table newest first with
-  columns #, result, and two rolling columns (`ao5`/`ao12` for 'ao5' events; `mo3`/`ao5` for
-  others; Multi-Blind shows points instead). Shows 100 rows, "Show more" adds 200. Click a row ->
-  `openSolve(id)`. A row gets a subtle accent marker when its result was a new all-time best
-  single for the event when it was set. This is judged over all sessions
-  (`ctx.view.allSolves()`) by the same rule as the single in `personalBests()` (the first result
-  only sets the record, DNFs are never marked, Multi-Blind ranks with `compareMbld`), so the
-  marks match the single in the "New personal best" toast and are the same in every scope. The
-  column `#` is as wide as the largest number shown (at least 3 digits). Empty state hint:
-  "Press space – or tap and hold the timer – to start." (typed entry and Fewest Moves: how to
-  type a result instead).
+- `#stats-panel` (`js/ui/stats-view.js`): title row "Statistics" with a small ghost **Explore**
+  button (chart icon) that calls `ctx.actions.openExplore()`, shown when the event is not
+  Multi-Blind and there are at least 2 solves in scope. Table with a row for `single` and for
+  every `ev.stats` key (every event but Multi-Blind tracks `mo3, ao5, ao12, ao50, ao100,
+  ao1000`); columns *current* and *best*. A statistic without enough solves yet shows muted
+  `63 more` in the current cell (aria-label "ao100: 63 more solves needed") and `–` as best.
+  Footer "N solves (k DNF) · mean · σ"; success rate for blindfolded events; Multi-Blind shows
+  best result, points, success rate and attempts instead. The empty state ("No solves yet." /
+  "No solves in this session yet.") stays. Every value is a button opening
+  `ctx.actions.openAverage(key, endIndex)` (`single` opens the solve). Pointing at a value with
+  a mouse or pen, or focusing it from the keyboard (`:focus-visible`), sends the bus event
+  `highlight` (9.2) with its solves: a single, that solve; an average of n ending at `end`,
+  `{ from: end - n + 1, to: end }`; `null` on leave, on blur, and when a re-render removes the
+  element. Touch never sends one, and neither does the focus a click leaves on a button. Below
+  the table: the sidebar chart.
+- Charts (`js/ui/chart-view.js`, `css/chart.css`): `mountChart(ctx, container, { variant,
+  onSelect, onRangeChange })` draws the small sidebar chart (`'compact'`, the default) and the big
+  Explore chart (`'full'`, 11.6), and returns `{ redraw, destroy, setRange, setSelected,
+  setHighlight, focus }`. Indexes are into `view.solves()`.
+  - What is drawn: singles as `--muted` dots, DNFs as × marks along the top edge (and singles
+    above the outlier fence of `valueRange()` as small triangles there), and the statistics of
+    `chartSeriesFor(ev, settings.chartSeries, settings.statColumns)` as lines: by default the
+    singles and the two chosen averages. Each statistic has a fixed color from
+    `js/ui/chart-colors.js` (`seriesColor(key, dark)`, with the dark or light palette picked by
+    `isDarkBackground()` of the computed `--bg`), which never changes when another line is
+    hidden. Lines are 2 px (1.5 px in the sidebar) with round joins, drawn in `ev.stats` order so
+    the longest window is on top. Gridlines are 1 px `--border` hairlines; axis text `--muted`.
+    Text never wears a series color: a short colored line key (a dot for `single`) beside the
+    text carries identity. The y axis fits what is shown (in view, for a zoomed chart), so
+    hiding the singles fits the lines. Above `MAX_POINTS` (1500) solves in view a subset that
+    keeps every bucket's extremes is drawn, so zooming in draws every point.
+  - The legend lists `single` and each statistic with a value in scope as toggle buttons
+    (`aria-pressed`), plus a `DNF` key (not a toggle) when there are DNFs. A toggle saves
+    `chartSeries` for the event, and every chart repaints.
+  - Three stacked canvases (data, highlight band, crosshair and selection). Pointer moves and the
+    keyboard cursor repaint only the top one; all paints of a frame are merged into one
+    animation frame; nothing runs while the chart is idle. HiDPI (devicePixelRatio, also when it
+    changes), ResizeObserver and theme or `decimals` changes repaint it. It hides itself for
+    Multi-Blind and until there are 2 solves with one completed.
+  - Hover (mouse or pen) or keyboard focus: a vertical crosshair snaps to the nearest solve, its
+    single is drawn larger (r = 4, `--fg`, ringed in the background color), and ONE tooltip inside
+    the plot lists it: `#1234 · Dec 3, 2026` (muted), then each shown thing with a value there:
+    `14.36` (bold) `single`, `14.67` `ao5`, ... (a DNF single reads `DNF`). The plot is focusable
+    (visible focus ring): Left/Right (Shift: 10 solves), Home and End move the cursor, which a
+    polite live region reads out. Keyboard focus that comes before the chart is drawn, or
+    while new data waits for its paint (Explore focuses its chart as it opens, and again after
+    a delete), shows the cursor at that paint. The canvas has `role="img"` and an `aria-label`
+    from `describeChart()` (solves in view, best and worst single, DNFs, how each line moved).
+  - `'compact'`: every solve in scope. A click or tap on the plot, or Enter, calls
+    `ctx.actions.openExplore({ index })` for the solve under the pointer or cursor. It draws the
+    bus event `highlight` as an `--accent` band (about 12% alpha) over the window, with the
+    window's singles in `--fg`. Cursor and band are dropped on `data`, `event` and `scope`.
+    While its keyboard cursor shows, the zoom keys of `'full'` (`+ = - _ 0`) do nothing there
+    (`preventDefault()`), so they never reach the penalty keys (9.3).
+- `#quick-stats` (also `stats-view.js`): one line with the current values of the two chosen
+  averages, e.g. `ao5 12.01 · ao12 12.40` (`columnsFor(ev, settings.statColumns)`); each value
+  opens its average. Multi-Blind: best result and number of attempts.
+- `#log-panel` (`js/ui/log-view.js`): header "Times (N)", the scope, and a **Sort times** menu
+  (aria-label "Sort times"): Newest first (default), Oldest first, Fastest first (DNFs last), and
+  "Best ao5 first" / "Best ao12 first" for the two columns shown (rows without a value last);
+  equal results keep the newest first. Multi-Blind: Newest, Oldest, Best first (`compareMbld`).
+  The sort is not saved: back to Newest on page load and on `event` and `scope`. Paging follows
+  the sorted order ("Show more (N older)", "(N newer)" or "(N not shown)"); the `#` column still
+  shows each solve's number and the PB markers are unchanged. Columns: #, result, and the two
+  chosen averages, `columnsFor(ev, settings.statColumns)` (default `logColumns(ev)`: `ao5`/`ao12`
+  for events ranked by average of 5, `mo3`/`ao5` for the others). Each average's header is a menu
+  (aria-labels "First average column" / "Second average column") listing `ev.stats`; picking the
+  stat the other column shows swaps the two; the choice is saved for the event as a pair in
+  `statColumns`. Multi-Blind shows points instead, with no menu. The menus are native
+  `<select>`s laid invisibly over a styled label (16 px text in the select, so iOS does not zoom
+  in); after a mouse or touch choice a menu gives focus back to the page, like the header's
+  pickers. Shows 100 rows, "Show more" adds 200. Click a row -> `openSolve(id)`. An average with a
+  value is a button (`.log-stat-btn`) -> `openAverage(key, index)`; an empty cell stays empty.
+  Up/Down move to the same column in the next row (or the row's result button), Left/Right
+  between the buttons of a row. Pointing at a row or focusing it from the keyboard sends
+  `highlight` for that solve; an average button, for its window. Rows are keyed by solve id and
+  patched in place, so keyboard focus survives a data change. A row gets a subtle accent marker
+  when its result was a new all-time best single for the event when it was set. This is judged
+  over all sessions (`ctx.view.allSolves()`) by the same rule as the single in `personalBests()`
+  (the first result only sets the record, DNFs are never marked, Multi-Blind ranks with
+  `compareMbld`), so the marks match the single in the "New personal best" toast and are the
+  same in every scope. The column `#` is as wide as the largest number shown (at least 3
+  digits). Empty state hint: "Press space – or tap and hold the timer – to start." (typed entry
+  and Fewest Moves: how to type a result instead).
 - Solve dialog (`js/ui/solve-dialog.js`): title "Solve #k · <event>", big result, penalty `.seg`
   (OK/+2/DNF; Fewest Moves and Multi-Blind: OK/DNF). For a DNF entered without a time
   (`lacksTime()`), OK and +2 are disabled, and a note under them says "No time was recorded, so
   this solve can only be a DNF." (Fewest Moves: "No move count was recorded, ..."). Then date,
   session, scramble (mono, copy button), memo time if any, Multi-Blind solved/attempted fields,
   comment textarea (saved on change/close), Delete (confirm), Close.
-- Average dialog (`js/ui/average-dialog.js`): "Average of 5: 12.01" (or mean/single), list of the
-  solves with trimmed ones in parentheses, each with its scramble; **Copy** puts qqtimer/csTimer-style
-  text on the clipboard:
-  `ao5: 12.01\n\n1. 12.34   R U R' ...\n2. (10.10)   ...\n...`
+- Average dialog (`js/ui/average-dialog.js`): "Average of 5: 12.01" (or mean), then "Solves
+  38–42 · Dec 1, 2026" and the spread of the window, `Best 10.12 · worst 13.40 · σ 1.02` (+ ` · 1
+  DNF` when any; σ of the counted results, left out when the average is DNF; `spreadText()`). For
+  'ao' keys a note says which results are not counted: "Results in parentheses are not counted
+  (the best and the worst)." for ao5 and ao12, "(the 5 best and 5 worst)." with the real numbers
+  for longer averages (`trimNote(n)`). Then the list of the solves with trimmed ones in
+  parentheses, each with its scramble (a click opens the solve). Buttons: **Show on chart** (not
+  for Multi-Blind) closes this dialog and calls `ctx.actions.openExplore({ window: { from, to } })`
+  for the window; **Copy** puts qqtimer/csTimer-style text on the clipboard:
+  `ao5: 12.01\n\n1. 12.34   R U R' ...\n2. (10.10)   ...\n...`; **Close**. It follows the data
+  while open: it recomputes the window that ends at the same solve, and closes when that solve
+  is gone or the window no longer fits, and on `event` and `scope`. The list items (1000 for an
+  ao1000) are built once and patched, and one listener on the list serves them all.
+- Per-device choices (`js/settings.js`, in the "remembered per device" group with
+  `activeSessions`; settings are not synced):
+  - `statColumns: {}`: eventId -> `[key, key]`, the two averages of the times list, the quick
+    stats and the default chart lines. Valid: a plain object whose keys are event ids and whose
+    values are 2 different keys of that event's `stats` (never Multi-Blind).
+  - `chartSeries: {}`: eventId -> names from `['single', ...stats]`, no duplicates, may be empty
+    (nothing drawn); without an entry, the singles and the two averages above.
+  - Writers replace the whole map, e.g.
+    `settings.set('statColumns', { ...settings.get('statColumns'), [ev.id]: [a, b] })`; an
+    invalid value is refused (`set()` returns false). Readers never trust the value:
+    `columnsFor()` and `chartSeriesFor()` (js/events.js) fall back to the defaults.
 
 ### 11.5 Settings dialog (`js/ui/settings-dialog.js`, P6)
 
@@ -1099,6 +1234,86 @@ All changes apply immediately.
   again." Delete this session (confirm, shows count).
 - **About:** version, keyboard shortcuts (9.3), how sync works, credits (cubing.js), link to the
   source repository when `SOURCE_REPO_URL` is set.
+
+### 11.6 Explore dialog (`js/ui/explore-dialog.js`, `js/ui/histogram.js`, `css/explore.css`)
+
+`openExploreDialog(ctx, { tab, index, window })`, reached through `ctx.actions.openExplore()`
+(9.1): from the stats panel's Explore button, a click or Enter on the sidebar chart (`index`), and
+**Show on chart** in the average dialog (`window`). Indexes are into `view.solves()`.
+
+- One large dialog through `openDialog()` with the class `explore-dlg`: `min(1200px, 96vw)` x
+  `min(860px, 94dvh)` from 600 px wide, full screen below (like `.dlg-full`). From 900 px wide the
+  content fills the dialog (the chart, the histogram and the records list take the height that
+  is left); narrower, everything stacks and the body scrolls. There is only ever one: opening it
+  again reuses it (switches the tab, applies `window` or `index`, returns the same handle).
+  Multi-Blind: the toast "Explore is not available for Multi-Blind." and nothing opens; an open
+  Explore closes with that toast when the event becomes Multi-Blind.
+- Title `Explore · 3x3x3 Cube`. The tab row (`role="tablist"`, Left/Right/Home/End move between
+  tabs): **Progress**, **Distribution**, **Records**, and at its right end a small segmented
+  control for the scope, `Session 4 | All sessions` (`ctx.actions.setScope()`).
+- Range row (Progress and Distribution, shared by both): `All`, `Last 1,000`, `Last 100`, `Last
+  50`, only the presets smaller than the solve count. A preset follows new solves (Last 100 stays
+  the last 100). After a zoom on the chart: `Solves 201–450` and **Reset zoom**; a zoom keeps its
+  solve numbers and is clamped when solves disappear. `window` from opts: the window padded by
+  max(5, n/4) solves on each side (clamped), highlighted (`setHighlight`), its last solve
+  selected, and the chart focused. A range that leaves out the selected solve clears the
+  selection.
+- Summary line for the range: `250 solves · 7 DNF · best 9.87 · mean 14.20 · median 14.01 · σ
+  1.80`, values bold (`summaryOf()`; the DNF part only when there are DNFs).
+- **Progress**: `mountChart(ctx, el, { variant: 'full', onSelect, onRangeChange })`, which fills
+  its box (the dialog gives it a height), with a card beside it (under it below 900 px) for the
+  selected solve: `Solve #1234 · Dec 3, 2026`, its result (opens the solve), one button per
+  tracked statistic with a value at that solve (`ao5 14.67`, opens `openAverage(key, index)`),
+  and a close button that clears the selection. The `'full'` chart:
+  - a click or tap (pointer moved under 5 px) selects the solve under the crosshair
+    (`onSelect(index)`); the selected solve keeps a ring and a faint line until
+    `setSelected(null)`;
+  - a mouse drag across the plot draws a band and zooms to those solves on release
+    (`onRangeChange({ from, to })`, at least 2 solves). Touch never drags (it would fight
+    scrolling): a tap selects;
+  - Ctrl/Cmd + wheel (a trackpad pinch sends the same) zooms around the pointer; a sideways or
+    Shift + wheel pans; a plain vertical wheel is left to the page. `onRangeChange(null)` once
+    every solve is in view again;
+  - keys while focused: Left/Right (Shift: 10)/Home/End select (the view moves to show the
+    selection), Enter opens the selected solve (`openSolve(id)`), `+` and `-` zoom around it,
+    `0` shows every solve. Escape first cancels a drag, then clears the selection
+    (`onSelect(null)`, with `preventDefault()` and `stopPropagation()`, so the dialog stays
+    open); only with nothing to clear does it reach the dialog, which closes;
+  - direct labels: at the right end of each line its name in `--muted` with a short line key,
+    only when no two labels would be closer than 14 px (otherwise none);
+  - a muted hint under the plot on devices with a fine pointer: "Drag across the chart to zoom
+    in. Click a point to see that solve.";
+  - `setRange`, `setSelected` and `setHighlight` never call `onSelect` or `onRangeChange`. On
+    `event` and `scope` the chart quietly resets its zoom, selection and highlight; on `data` it
+    keeps them (the dialog sends its state again).
+- **Distribution** (`js/ui/histogram.js`): a histogram of the single results in the range.
+  `histogramModel(values, ev, { decimals })` -> `{ binWidth, bins: [{ lo, hi, count }], overflow:
+  { lo, count } | null, total, dnf, median, q1, q3 }`: the bin width is the smallest step (times
+  0.1 0.2 0.5 1 2 5 10 15 30 60 120 300 600 s; Fewest Moves 1 2 5 10 moves) that needs at most
+  40 bins (12 to 40 for any real spread), so the edges are round numbers; values above the same
+  outlier fence as `valueRange()` share one overflow bin drawn last (`> 1:02.00`); DNFs are
+  counted but not drawn. The line above it: `Median 14.01 · middle half 13.40–15.90 · 7 DNF not
+  shown` (the middle half is q1–q3, left out when they are equal). Bars in `--accent`, at most
+  24 px wide with at least a 2 px gap, rounded tops, square at the baseline. Hover, a tap (a
+  finger that moves 5 px or more is scrolling and changes nothing; a second tap hides it), or
+  Left/Right/Home/End on the focused plot show a tooltip (`14.00–14.49 s`, then `123 solves
+  (9.9%)` in bold) and lift the bar; Escape hides it without closing the dialog. A **Table**
+  toggle (`aria-pressed`) shows the bins as an HTML table (range, solves, %). Canvas, HiDPI and
+  ResizeObserver like the chart.
+- **Records**: chips (a radio group, arrow keys move) for `single` and each tracked statistic
+  with a value that is not DNF; default `single`. The line `14 records · first 18.20 on Jun 3,
+  2026`, then the records newest first (`recordsOf()` over the singles or
+  `view.stats().rolling[key]`, every solve in scope, not the range). Each row is a button: the
+  value (bold), the improvement (`−0.21`, muted; the first record shows `first`), what it covers
+  (`Solve #1130` or `Solves 1031–1130`) and the date of its last solve. A row opens the solve or
+  `openAverage(key, index)`.
+- It follows the data while open: `data` re-renders and keeps the tab, the preset (or the clamped
+  zoom) and the selected solve by id while it exists; `event` and `scope` start over with every
+  solve and nothing selected; `decimals` and theme changes repaint. A dialog on top of it (a solve
+  or an average) leaves it as it is. If the button that opened that dialog is gone when it closes
+  (its solve or record was deleted), focus goes to the chart, or to the open tab, instead of
+  leaving Explore. Closing it destroys the chart, the histogram, the observers
+  and every bus and settings listener; focus goes back to what opened it.
 
 ## 12. Offline / installable (P9)
 
@@ -1163,7 +1378,9 @@ All changes apply immediately.
     `APP_SHELL`: a file missing from it comes from the network on every load, so offline the app
     may not start at all (one missing module stops the whole module graph), and online it can be
     newer than the rest of the page after a release. `npm test` checks that `APP_SHELL` lists
-    every file the page loads.
+    every file the page loads. Version 1.1.0 added `css/chart.css`, `css/explore.css`,
+    `js/ui/chart-colors.js`, `js/ui/explore-dialog.js` and `js/ui/histogram.js` (index.html
+    links the two stylesheets after `css/panels.css`).
   - A moved site (the folder now redirects, e.g. to the timer's own subdomain): the browser's
     update check refuses a redirected `sw.js`, so the old worker keeps serving its saved copy at
     the old address until that origin's website data is deleted. See section 13.
@@ -1226,13 +1443,13 @@ All changes apply immediately.
   whole suite: `npm test`, which runs `node --test "tests/*.test.mjs"`).
 - The integrator runs the whole suite plus manual browser checks (desktop + phone viewport):
   timing with keyboard/touch, inspection penalties, every event's scramble and image, colors,
-  log/stats/chart, sync against a real private repo, offline reload.
+  log/stats/charts/Explore, sync against a real private repo, offline reload.
 
 ## 15. Work packages
 
 P1 core (format + stats), P2 sync (github client + engine + merge tests), P3 store, P4 timer,
 P5 scramble, P6 settings UI, P7 shell (index.html, base.css, header, tab bar, boot-theme),
-P8 panels (stats, log, chart, solve and average dialogs), P9 PWA + icons + READMEs.
+P8 panels (stats, log, charts, Explore, solve and average dialogs), P9 PWA + icons + READMEs.
 `js/main.js` is written by the integrator after the packages land.
 
 ## 16. Research notes (facts this spec relies on)

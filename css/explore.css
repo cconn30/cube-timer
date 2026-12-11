@@ -1,0 +1,601 @@
+/*
+ * Explore dialog (js/ui/explore-dialog.js, js/ui/histogram.js): a large view of the
+ * current event's times with a zoomable progress chart, the distribution of the results
+ * and the list of records. The chart itself is styled in css/chart.css.
+ *
+ * Colors come only from the theme tokens in css/base.css, so every preset and custom
+ * color works here. The dialog is a .dlg-full sheet (full screen on phones) made larger on
+ * other screens. From 900px wide its content fills the dialog: the chart, the histogram
+ * and the records list take whatever height is left. Narrower, everything stacks and the
+ * dialog body scrolls. Classes are prefixed "ex-" (the dialog) and "hist-" (the histogram).
+ */
+
+/* ==================================================================== dialog */
+
+/* Below 600px .dlg-full (css/base.css) already fills the screen. */
+@media (min-width: 600px) {
+  .dlg.explore-dlg {
+    --dlg-max-h: min(860px, 94dvh);
+
+    width: min(1200px, 96vw);
+    max-width: 96vw;
+  }
+}
+
+/* The tab bar sticks to the top of the scrolling body, so the body starts right under the
+   dialog header. */
+.explore-dlg .dlg-body {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0;
+}
+
+.ex-view {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* ============================================================ tabs and scope */
+
+/* The negative margins pull the bar over the body's side padding, so its border spans the
+   whole dialog and scrolled content never peeks around it. */
+.ex-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: 0 -20px;
+  padding: 6px 20px 0;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--surface);
+}
+
+.ex-tabs {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.ex-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ex-tab {
+  --tab-pad: 14px;
+
+  position: relative;
+  flex: none;
+  min-height: 44px;
+  padding: 0 var(--tab-pad);
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  background-color: transparent;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.ex-tab[aria-selected="true"] {
+  color: var(--fg);
+}
+
+/* The underline marks the selected tab without relying on color alone. */
+.ex-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto calc(var(--tab-pad) - 4px) -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background-color: var(--accent);
+}
+
+@media (hover: hover) {
+  .ex-tab:hover {
+    background-color: var(--panel);
+    color: var(--fg);
+  }
+}
+
+.ex-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.ex-scope {
+  margin-bottom: 6px;
+}
+
+/* Small segmented controls: the scope and the range presets. */
+:is(.ex-scope, .ex-presets) > button {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 0.8125rem;
+}
+
+/* ============================================================ panels */
+
+.ex-panel {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ex-scoped {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ex-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.ex-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.ex-zoom-label {
+  color: var(--fg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* "250 solves · 7 DNF · best 9.87 ..." with the values in bold (also the histogram line). */
+:is(.ex-summary, .hist-line) {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+:is(.ex-summary, .hist-line) strong {
+  color: var(--fg);
+  font-weight: 650;
+}
+
+:is(.ex-summary, .hist-line) abbr {
+  text-decoration: none;
+  cursor: help;
+}
+
+.ex-part {
+  white-space: nowrap;
+}
+
+.ex-sep {
+  color: var(--subtle);
+}
+
+.ex-empty {
+  padding: 32px 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* ================================================================== progress */
+
+/* The chart takes the room; the selected solve's card sits beside it, always in place, so
+   the chart never changes size when a solve is picked. */
+.ex-progress {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: minmax(0, 1fr) 248px;
+  grid-template-rows: minmax(300px, 1fr);
+  gap: 16px;
+}
+
+/* js/ui/chart-view.js ('full') fills this box. */
+.ex-chart {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ex-side {
+  min-width: 0;
+}
+
+.ex-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--panel);
+}
+
+.ex-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ex-card-title {
+  min-width: 0;
+  padding: 6px 0 0 4px;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.icon-btn.ex-card-close {
+  width: 32px;
+  height: 32px;
+  margin: 0 -2px 0 0;
+}
+
+.ex-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ex-card-btn {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--fg);
+  font-size: 0.9375rem;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.ex-card-key {
+  color: var(--muted);
+}
+
+.ex-card-value {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .ex-card-btn:hover {
+    background-color: var(--panel-2);
+  }
+}
+
+.ex-card-btn:active {
+  background-color: var(--hover);
+}
+
+.ex-card-btn:focus-visible {
+  outline-offset: 0;
+}
+
+.ex-card-hint {
+  padding: 14px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* ============================================================== distribution */
+
+.ex-hist {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hist {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hist-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+/* Stays at the right end, also when the line above wraps it onto its own row (phones). */
+.hist-table-btn {
+  margin-left: auto;
+}
+
+.hist-table-btn[aria-pressed="true"] {
+  --btn-bg: var(--accent-soft);
+
+  color: var(--accent);
+}
+
+.hist-plot {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 280px;
+  border-radius: 6px;
+}
+
+.hist-plot:focus-visible {
+  outline-offset: 4px;
+}
+
+.hist-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+/* Inside the plot, out of the pointer's way; js/ui/histogram.js keeps it in the box. */
+.hist-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.hist-tip-count {
+  color: var(--fg);
+  font-weight: 650;
+}
+
+.hist-table-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.hist-table {
+  width: 100%;
+  max-width: 520px;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
+.hist-table :is(th, td) {
+  height: 30px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hist-table thead th {
+  position: sticky;
+  top: 0;
+  background-color: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.hist-table :is(thead th:first-child, tbody th) {
+  text-align: left;
+}
+
+.hist-table tbody th {
+  font-weight: 500;
+}
+
+.hist-empty {
+  padding: 32px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Resolves theme colors (color-mix() included) for the canvas; never visible. */
+.hist-probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* =================================================================== records */
+
+.ex-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ex-chip {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background-color: transparent;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+@media (hover: hover) {
+  .ex-chip:hover:not([aria-checked="true"]) {
+    background-color: var(--panel-2);
+    color: var(--fg);
+  }
+}
+
+.ex-chip[aria-checked="true"] {
+  border-color: transparent;
+  background-color: var(--accent);
+  color: var(--bg);
+}
+
+.ex-records-head {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* One grid for the whole list, so the columns line up from row to row: each row (a
+   button) takes the list's columns through subgrid. Without subgrid, each row keeps the
+   fixed columns of the first declaration. */
+.ex-records-list {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: max-content max-content minmax(0, 1fr) max-content;
+  align-content: start;
+  column-gap: 20px;
+  max-width: 760px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--border);
+}
+
+.ex-records-list > li,
+.ex-record {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 6.5em 5em minmax(0, 1fr) max-content;
+  grid-template-columns: subgrid;
+}
+
+.ex-record {
+  align-items: baseline;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background-color: transparent;
+  color: var(--fg);
+  font-size: 0.9375rem;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) {
+  .ex-record:hover {
+    background-color: var(--panel);
+  }
+}
+
+.ex-record:active {
+  background-color: var(--panel-2);
+}
+
+.ex-record:focus-visible {
+  outline-offset: -2px;
+}
+
+.ex-record-value {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.ex-record-change,
+.ex-record-date {
+  color: var(--muted);
+}
+
+.ex-record-covers {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ex-record-date {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ============================================================= narrow screens */
+
+/* Everything stacks and the dialog body scrolls; the plots get a fixed height. */
+@media (max-width: 899.98px) {
+  .ex-view,
+  .ex-panel,
+  .ex-hist,
+  .hist {
+    flex: none;
+  }
+
+  .ex-progress {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+  }
+
+  .ex-chart {
+    height: clamp(280px, 52dvh, 460px);
+  }
+
+  .ex-card-hint {
+    display: none;
+  }
+
+  .hist-plot {
+    flex: none;
+    height: clamp(240px, 45dvh, 400px);
+    min-height: 0;
+  }
+
+  .hist-table-wrap,
+  .ex-records-list {
+    flex: none;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 479.98px) {
+  .ex-record {
+    font-size: 0.875rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ex-tab,
+  .ex-chip,
+  .ex-card-btn,
+  .ex-record {
+    transition: none;
+  }
+}

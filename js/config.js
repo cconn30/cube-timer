@@ -1,7 +1,7 @@
 // Deploy-time configuration. Edit these values when publishing your own copy.
 
 export const APP_NAME = 'Cube Timer';
-export const APP_VERSION = '1.0.1';
+export const APP_VERSION = '1.1.0';
 
 // The PRIVATE GitHub repository ("owner/name") that stores your solve times.
 // It only pre-fills the Sync form; anyone using this site can point it at their own repo.

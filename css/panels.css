@@ -1,7 +1,7 @@
 /*
- * Panels (docs/DESIGN.md 11.4): the statistics table and progress chart (#stats-panel),
- * the quick stats under the timer (#quick-stats), the times list (#log-panel), and the
- * solve and average dialogs.
+ * Panels (docs/DESIGN.md 11.4): the statistics table (#stats-panel), the quick stats
+ * under the timer (#quick-stats), the times list (#log-panel), and the solve and average
+ * dialogs. The progress chart in #stats-panel is styled in css/chart.css.
  *
  * Colors come only from the theme tokens in css/base.css, so every preset and custom
  * color works here. Shared classes (.btn, .seg, .field, .input, .panel-title, ...) are
@@ -9,6 +9,32 @@
  */
 
 /* ================================================================ statistics */
+
+/* The panel title, and the Explore button at the other end of the row. */
+.stats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+
+.stats-head > .panel-title {
+  margin: 0;
+}
+
+/* Small enough that the title row keeps its height; its text lines up with the values. */
+.btn.stats-explore {
+  gap: 6px;
+  min-height: 28px;
+  margin: -6px -8px -6px 0;
+  padding: 0 8px;
+}
+
+.stats-explore > .icon {
+  color: var(--accent);
+}
 
 .stats-table {
   width: 100%;
@@ -66,13 +92,20 @@
 }
 
 .stat-text,
-.stat-none {
+.stat-none,
+.stat-more {
   display: block;
   padding: 3px 8px;
 }
 
 .stat-none {
   color: var(--subtle);
+}
+
+/* "63 more": the solves a statistic still needs. */
+.stat-more {
+  color: var(--muted);
+  font-size: 0.8125rem;
 }
 
 @media (hover: hover) {
@@ -107,93 +140,6 @@
 .stats-empty {
   color: var(--muted);
   font-size: 0.875rem;
-}
-
-/* ===================================================================== chart */
-
-.chart {
-  margin-top: 14px;
-}
-
-.chart-plot {
-  position: relative;
-  height: 132px;
-}
-
-.chart-canvas {
-  width: 100%;
-  height: 100%;
-}
-
-.chart-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1.4;
-}
-
-.chart-legend > li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* Legend keys repeat the canvas marks: dot, solid line, dashed line, cross. */
-.chart-key {
-  position: relative;
-  display: inline-block;
-  flex: none;
-  width: 16px;
-  height: 10px;
-}
-
-.chart-key::before {
-  content: "";
-  position: absolute;
-}
-
-.chart-key-single::before {
-  top: 2px;
-  left: 5px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: var(--muted);
-}
-
-.chart-key-main::before,
-.chart-key-second::before {
-  top: 4px;
-  right: 0;
-  left: 0;
-  border-top: 2px solid var(--accent);
-}
-
-.chart-key-second::before {
-  border-top: 2px dashed var(--fg);
-}
-
-.chart-key-dnf::before {
-  content: "\00d7";
-  inset: 0;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 10px;
-  text-align: center;
-}
-
-/* Resolves theme colors (color-mix() included) for the canvas; never visible. */
-.chart-probe {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  pointer-events: none;
 }
 
 /* =============================================================== quick stats */
@@ -244,13 +190,29 @@
   overflow: hidden;
 }
 
+/* Title and scope on the left, the sort menu on the right, on one line. The scope ("Session
+   1", which the header shows too) gives way: cut short when space is tight, and left out
+   in the narrowest sidebar (a size container). */
 .log-head {
+  container: log-head / inline-size;
   display: flex;
   flex: none;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: 8px;
   min-width: 0;
+  margin-bottom: 8px;
+}
+
+@container log-head (max-width: 269px) {
+  .log-scope {
+    display: none;
+  }
+}
+
+.log-head > .panel-title {
+  flex: none;
+  margin: 0;
+  white-space: nowrap;
 }
 
 .log-count {
@@ -258,12 +220,110 @@
 }
 
 .log-scope {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
   font-size: 0.75rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A menu (js/ui/log-view.js createMenu): the current choice and a chevron, with the native
+   <select> stretched invisibly over it, like the header's pickers in base.css. */
+.log-menu {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 6px;
+  vertical-align: middle;
+}
+
+/* The chevron is two gradients, like .select in base.css. */
+.log-menu-face {
+  min-width: 0;
+  overflow: hidden;
+  padding-right: 11px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 4px) 55%, 100% 55%;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-menu > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  opacity: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: var(--bg);
+  color: var(--fg);
+  /* 16px keeps iOS from zooming the page when the menu takes focus. */
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.log-menu option {
+  background-color: var(--bg);
+  color: var(--fg);
+}
+
+/* The sort menu: muted text at the end of the title row, a background on hover. */
+.log-head > .log-menu {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.log-head .log-menu-face {
+  padding: 0 18px 0 6px;
+  background-position: calc(100% - 10px) 55%, calc(100% - 6px) 55%;
+  line-height: 26px;
+}
+
+/* An average column's header: the column's name, which opens the list to pick another.
+   The whole cell opens it. */
+.log-stat > .log-menu {
+  justify-content: flex-end;
+  width: 100%;
+  border-radius: 4px;
+}
+
+@media (hover: hover) {
+  .log-menu:hover {
+    color: var(--fg);
+  }
+
+  .log-head > .log-menu:hover {
+    background-color: var(--panel-2);
+  }
+}
+
+/* The header cell clips its content, so the focus ring goes inside. */
+.log-menu:has(> select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@supports not selector(:has(*)) {
+  .log-menu:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
 }
 
 /* The negative margin lines the cell text up with the panel title. Positioned, so the
@@ -379,6 +439,35 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* An average in a row: opens its breakdown. The negative margin keeps the digits lined up
+   with the column header. */
+.log-stat-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: calc(100% + 4px);
+  min-height: 26px;
+  margin: 0 -4px 0 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background-color: transparent;
+  color: inherit;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .log-stat-btn:hover {
+    background-color: var(--hover);
+    color: var(--fg);
+  }
+}
+
+.log-stat-btn:focus-visible {
+  outline-offset: -2px;
 }
 
 .log-note {
@@ -557,9 +646,22 @@
   gap: 10px;
 }
 
-.avg-summary {
+/* "Solves 38–42 · Dec 1, 2026" and, under it, "Best 10.12 · worst 13.40 · σ 1.02". */
+.avg-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.avg-summary,
+.avg-spread {
   color: var(--muted);
   font-size: 0.875rem;
+}
+
+.avg-spread abbr {
+  text-decoration: none;
+  cursor: help;
 }
 
 .avg-note {
@@ -631,10 +733,6 @@
 /* ===================================================================== phones */
 
 @media (max-width: 899.98px) {
-  .chart-plot {
-    height: clamp(160px, 32dvh, 280px);
-  }
-
   .log-table {
     --log-font-size: 0.9375rem;
   }
@@ -662,6 +760,14 @@
 
   .stat-btn {
     min-height: 34px;
+  }
+
+  .log-stat-btn {
+    min-height: 36px;
+  }
+
+  .log-head .log-menu-face {
+    line-height: 32px;
   }
 }
 

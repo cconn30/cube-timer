@@ -1,17 +1,20 @@
-// Breakdown of one average or mean (DESIGN.md 11.4): the value, the solves of the window
-// with the trimmed results in parentheses, each with its scramble, and a Copy button for
-// qqtimer/csTimer-style text. Opened through ctx.actions.openAverage(key, endIndex).
+// Breakdown of one average or mean (DESIGN.md 11.4): the value, the best and worst result
+// and the spread of the window, the solves with the trimmed results in parentheses, each
+// with its scramble, a Copy button for qqtimer/csTimer-style text, and "Show on chart"
+// (the Explore view zoomed to the window). Opened through ctx.actions.openAverage(key,
+// endIndex).
 //
 // The dialog follows the data while it is open (a penalty changed in a solve dialog opened
 // from it, a sync merge): it recomputes the window that ends at the same solve, and closes
-// when that solve is gone or the window no longer fits.
+// when that solve is gone or the window no longer fits. An average of 1000 is 1000 list
+// items: they are built once and patched, and one listener on the list serves them all.
 
-import { h } from '../util/dom.js';
+import { h, setChildren } from '../util/dom.js';
 import { openDialog } from './dialog.js';
 import { toast } from './toast.js';
 import { statKind, statSize } from '../events.js';
 import { formatDate, formatSolve, formatValue } from '../util/format.js';
-import { averageDetail } from '../stats.js';
+import { averageDetail, trimCount } from '../stats.js';
 import { copyToClipboard } from './solve-dialog.js';
 
 const FEEDBACK_MS = 1500;
@@ -55,6 +58,44 @@ export function averageCopyText(detail, ev, decimals = 2) {
     return scramble ? `${i + 1}. ${shown}   ${scramble}` : `${i + 1}. ${shown}`;
   });
   return [`${detail.key}: ${value}`, '', ...lines].join('\n');
+}
+
+/**
+ * The note under an average's summary, e.g. "Results in parentheses are not counted (the 5
+ * best and 5 worst)." for an average of 100. ('mo' means count every result: no note.)
+ * @param {number} n  window size of an 'ao' statistic
+ * @returns {string}
+ */
+export function trimNote(n) {
+  const trim = trimCount(n);
+  const which = trim === 1 ? 'the best and the worst' : `the ${trim} best and ${trim} worst`;
+  return `Results in parentheses are not counted (${which}).`;
+}
+
+/**
+ * The spread of an average's window: "Best 10.12 · worst 13.40 · σ 1.02", plus " · 1 DNF"
+ * when there are DNFs. Best and worst are the best and worst single of the whole window, so
+ * worst is DNF when any result is one. σ, the standard deviation of the counted results, is
+ * left out when the average is a DNF or fewer than two results count.
+ * @param {{best: number, worst: number, dnf: number, sd: number|null}} detail  from averageDetail()
+ * @param {object} ev  event from js/events.js
+ * @param {2|3} [decimals=2]
+ * @returns {string}
+ */
+export function spreadText(detail, ev, decimals = 2) {
+  const single = (value) => formatValue(value, ev, { decimals });
+  let text = `Best ${single(detail.best)} · worst ${single(detail.worst)}`;
+  if (detail.sd != null) text += ` · σ ${formatValue(detail.sd, ev, { decimals, average: true })}`;
+  if (detail.dnf > 0) text += ` · ${detail.dnf.toLocaleString()} DNF`;
+  return text;
+}
+
+/** spreadText() into `el`, with σ explained on hover like in the statistics panel. */
+function showSpread(el, text) {
+  if (el.textContent === text) return;
+  const [before, after] = text.split('σ');
+  if (after === undefined) setChildren(el, text);
+  else setChildren(el, before, h('abbr', { title: 'standard deviation' }, 'σ'), after);
 }
 
 /** "Solves 38–42 · Dec 1, 2026" (or a date range when the window spans several days). */
@@ -103,6 +144,7 @@ export function openAverageDialog(ctx, key, endIndex) {
   const valueText = () => formatValue(detail.value, ev, { decimals: ctx.settings.get('decimals'), average: true });
 
   const summary = h('p', { class: 'avg-summary' });
+  const spread = h('p', { class: 'avg-spread' });
   const list = h('ol', { class: 'avg-list', role: 'list' });
   const status = h('p', { class: 'sr-only', 'aria-live': 'polite' });
   const items = new Map(); // solve id -> list item parts
@@ -144,6 +186,7 @@ export function openAverageDialog(ctx, key, endIndex) {
     const kids = list.children;
     if (lis.length !== kids.length || lis.some((li, i) => kids[i] !== li)) list.replaceChildren(...lis);
     setText(summary, windowSummary(detail));
+    showSpread(spread, spreadText(detail, ev, decimals));
   }
 
   list.addEventListener('click', (event) => {
@@ -153,6 +196,14 @@ export function openAverageDialog(ctx, key, endIndex) {
     ctx.actions.openSolve(li.dataset.id);
   });
 
+  // The Explore view, zoomed in around this window and marking it. This dialog closes first,
+  // so only one is open; when Explore closes, focus goes back to what opened this one.
+  function showOnChart(close) {
+    const range = { from: detail.entries[0].index, to: detail.entries[detail.entries.length - 1].index };
+    close();
+    ctx.actions.openExplore({ window: range });
+  }
+
   renderList();
   let offs = [];
   const dialog = openDialog({
@@ -160,21 +211,24 @@ export function openAverageDialog(ctx, key, endIndex) {
     body: h(
       'div',
       { class: 'avg-view' },
-      summary,
-      statKind(key) === 'ao' && h('p', { class: 'avg-note' }, 'Results in parentheses are not counted.'),
+      h('div', { class: 'avg-head' }, summary, spread),
+      statKind(key) === 'ao' && h('p', { class: 'avg-note' }, trimNote(statSize(key))),
       list,
       status,
     ),
     className: 'avg-dlg',
     size: 'wide',
     actions: [
+      // Multi-Blind has no averages, and no chart either.
+      ev.kind !== 'mbld' && { label: 'Show on chart', onClick: showOnChart },
       { label: 'Copy', onClick: () => copy() },
       { label: 'Close', kind: 'primary' },
-    ],
+    ].filter(Boolean),
     onClose: () => offs.forEach((off) => off()),
   });
   const title = dialog.el.querySelector('.dlg-title');
-  const copyButton = dialog.el.querySelector('.dlg-actions > button');
+  const footer = dialog.el.querySelector('.dlg-actions');
+  const copyButton = footer ? [...footer.children].find((button) => button.textContent === 'Copy') : null;
   let resetTimer = 0;
 
   async function copy() {

@@ -149,6 +149,59 @@ const CASES = {
     valid: [{}, { 333: 1 }, { 333: 4, 222: 12, '333mbf': 1 }],
     invalid: [null, [], [1], 'x', 5, { 333: 0 }, { 333: -1 }, { 333: 1.5 }, { 333: '2' }, { nope: 1 }, { 333: null }],
   },
+  statColumns: {
+    valid: [
+      {},
+      { 333: ['ao5', 'ao12'] },
+      { 333: ['ao100', 'ao5'], 666: ['ao1000', 'mo3'], '333fm': ['ao50', 'ao12'] },
+      { '444bf': ['mo3', 'ao1000'] },
+    ],
+    invalid: [
+      null,
+      [],
+      [['ao5', 'ao12']],
+      'x',
+      5,
+      { 333: ['ao5'] },
+      { 333: ['ao5', 'ao12', 'ao50'] },
+      { 333: ['ao5', 'ao5'] },
+      { 333: ['ao5', 'ao25'] },
+      { 333: ['single', 'ao5'] },
+      { 333: ['ao5', null] },
+      { 333: 'ao5,ao12' },
+      { 333: null },
+      { 333: {} },
+      { nope: ['ao5', 'ao12'] },
+      { '333mbf': ['ao5', 'ao12'] }, // Multi-Blind tracks no stats
+      { 333: ['ao5', 'ao12'], 222: ['ao5'] }, // one bad entry spoils the map
+    ],
+  },
+  chartSeries: {
+    valid: [
+      {},
+      { 333: [] },
+      { 333: ['single', 'ao5', 'ao12'] },
+      { 333: ['ao1000', 'single'], 666: ['ao100'], '333fm': [] },
+      { '333mbf': ['single'] },
+      { '333mbf': [] },
+    ],
+    invalid: [
+      null,
+      [],
+      'single',
+      5,
+      { 333: ['single', 'single'] },
+      { 333: ['ao5', 'ao25'] },
+      { 333: ['dnf'] },
+      { 333: [null] },
+      { 333: 'single' },
+      { 333: null },
+      { 333: {} },
+      { nope: [] },
+      { '333mbf': ['ao5'] },
+      { 333: [], 222: ['ao5', 'ao5'] },
+    ],
+  },
 };
 
 function quietly(t) {
@@ -168,6 +221,8 @@ test('a fresh Settings object holds the documented defaults', () => {
   assert.equal(s.get('decimals'), 2);
   assert.equal(s.get('holdDelay'), 300);
   assert.deepEqual(s.get('activeSessions'), {});
+  assert.deepEqual(s.get('statColumns'), {});
+  assert.deepEqual(s.get('chartSeries'), {});
 });
 
 test('every default value passes its own validator', () => {
@@ -403,6 +458,73 @@ test('activeSessions keeps one session number per event', (t) => {
   assert.deepEqual(s.get('activeSessions'), { 333: 2, '333oh': 1 });
   assert.equal(s.set('activeSessions', { 333: 2, magic: 1 }), false);
   assert.deepEqual(s.get('activeSessions'), { 333: 2, '333oh': 1 });
+});
+
+test('statColumns and chartSeries keep one choice per event, written as a whole map', (t) => {
+  quietly(t);
+  const storage = new FakeStorage();
+  const s = new Settings(storage);
+  const events = [];
+  s.on('change', (e) => events.push(e));
+
+  // How the views write them: the whole map, with this event's entry replaced.
+  assert.equal(s.set('statColumns', { ...s.get('statColumns'), 333: ['ao5', 'ao100'] }), true);
+  assert.equal(s.set('statColumns', { ...s.get('statColumns'), 666: ['mo3', 'ao1000'] }), true);
+  assert.deepEqual(s.get('statColumns'), { 333: ['ao5', 'ao100'], 666: ['mo3', 'ao1000'] });
+  assert.deepEqual(
+    events.map((e) => [e.key, e.prev, e.value]),
+    [
+      ['statColumns', {}, { 333: ['ao5', 'ao100'] }],
+      ['statColumns', { 333: ['ao5', 'ao100'] }, { 333: ['ao5', 'ao100'], 666: ['mo3', 'ao1000'] }],
+    ],
+  );
+
+  // Swapping the two columns is a change; writing the same choice again is not.
+  events.length = 0;
+  assert.equal(s.set('statColumns', { ...s.get('statColumns'), 333: ['ao100', 'ao5'] }), true);
+  assert.equal(s.set('statColumns', { ...s.get('statColumns'), 333: ['ao100', 'ao5'] }), false);
+  assert.deepEqual(events.map((e) => e.value[333]), [['ao100', 'ao5']]);
+
+  // An invalid choice is ignored and the map stays as it was.
+  assert.equal(s.set('statColumns', { ...s.get('statColumns'), 333: ['ao100', 'ao100'] }), false);
+  assert.deepEqual(s.get('statColumns')[333], ['ao100', 'ao5']);
+
+  // Hiding every line of the chart is a choice of its own.
+  assert.equal(s.set('chartSeries', { ...s.get('chartSeries'), 333: [] }), true);
+  assert.equal(s.set('chartSeries', { ...s.get('chartSeries'), '333oh': ['ao12', 'single'] }), true);
+  assert.deepEqual(s.get('chartSeries'), { 333: [], '333oh': ['ao12', 'single'] });
+
+  // Both come back after a reload, and get() hands out copies.
+  const reloaded = new Settings(storage);
+  assert.deepEqual(reloaded.get('statColumns'), { 333: ['ao100', 'ao5'], 666: ['mo3', 'ao1000'] });
+  assert.deepEqual(reloaded.get('chartSeries'), { 333: [], '333oh': ['ao12', 'single'] });
+  reloaded.get('statColumns')[333].push('ao12');
+  reloaded.get('chartSeries')[333].push('single');
+  assert.deepEqual(reloaded.get('statColumns')[333], ['ao100', 'ao5']);
+  assert.deepEqual(reloaded.get('chartSeries')[333], []);
+});
+
+test('a stored statColumns or chartSeries that is not valid falls back to {}, like other settings', () => {
+  const bad = new Settings(
+    new FakeStorage({
+      [SETTINGS_KEY]: JSON.stringify({
+        decimals: 3,
+        statColumns: { 333: ['ao5', 'ao12'], 222: ['ao5', 'ao5'] },
+        chartSeries: { 333: ['single'], 222: ['ao7'] },
+      }),
+    }),
+  );
+  assert.deepEqual(bad.get('statColumns'), {});
+  assert.deepEqual(bad.get('chartSeries'), {});
+  assert.equal(bad.get('decimals'), 3, 'the valid settings next to them are kept');
+
+  const good = new Settings(
+    new FakeStorage({
+      [SETTINGS_KEY]: JSON.stringify({ statColumns: { 333: ['ao12', 'ao1000'] }, chartSeries: { 333: ['ao12'] } }),
+    }),
+  );
+  assert.deepEqual(good.get('statColumns'), { 333: ['ao12', 'ao1000'] });
+  assert.deepEqual(good.get('chartSeries'), { 333: ['ao12'] });
 });
 
 test('sync config is stored apart from settings and never leaks into them', () => {

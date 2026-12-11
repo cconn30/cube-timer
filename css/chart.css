@@ -1,0 +1,236 @@
+/*
+ * Progress charts (docs/DESIGN.md 11.4), drawn by js/ui/chart-view.js: the chart under
+ * the statistics table (.chart-compact) and the one in the Explore dialog (.chart-full).
+ *
+ * Colors come only from the theme tokens in css/base.css, so every preset and custom
+ * color works here; the canvases read them through .chart-probe. Line colors of the
+ * statistics come from js/ui/chart-colors.js: the script sets them on the line keys of the
+ * legend and the tooltip (an inline `color`), never on text.
+ */
+
+/* ===================================================================== chart */
+
+.chart {
+  margin-top: 14px;
+}
+
+.chart-plot {
+  position: relative;
+  height: 132px;
+  border-radius: 4px;
+  /* A click opens Explore (compact) or picks a solve (full). */
+  cursor: pointer;
+  /* Dragging across the chart must not select the text around it. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The data, the highlight band and the crosshair: three canvases on top of each other.
+   Only the bottom one takes the pointer; its events reach .chart-plot. */
+.chart-canvas,
+.chart-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.chart-layer {
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ tooltip */
+
+/* Placed by the script (a transform) beside the crosshair, inside the plot. */
+.chart-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background-color: var(--bg);
+  box-shadow: var(--shadow-sm);
+  color: var(--fg);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chart-tip-head {
+  color: var(--muted);
+}
+
+.chart-tip-rows > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The value is what matters; the name only says which line it belongs to. */
+.chart-tip-rows b {
+  font-weight: 700;
+}
+
+.chart-tip-name {
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------------------- legend */
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin-top: 6px;
+  /* The toggles' padding: the first key lines up with the edge of the panel. */
+  margin-left: -6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.chart-legend > li {
+  display: inline-flex;
+  align-items: center;
+}
+
+.chart-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin: 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--fg);
+  transition: background-color 120ms ease;
+}
+
+/* A hidden line: the name is struck through and the key fades (not only a color change). */
+.chart-toggle[aria-pressed="false"] {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.chart-toggle[aria-pressed="false"] .chart-key {
+  opacity: 0.35;
+}
+
+@media (hover: hover) {
+  .chart-toggle:hover {
+    background-color: var(--panel-2);
+  }
+}
+
+.chart-legend-dnf {
+  gap: 6px;
+  padding: 2px 6px;
+}
+
+/* Keys repeat the canvas marks: dot (singles), line (a statistic), cross (DNF). */
+.chart-key {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 10px;
+}
+
+.chart-key::before {
+  content: "";
+  position: absolute;
+}
+
+.chart-key-single::before {
+  top: 2px;
+  left: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--muted);
+}
+
+.chart-key-line::before {
+  top: 4px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background-color: currentColor;
+}
+
+.chart-key-dnf::before {
+  content: "\00d7";
+  inset: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 10px;
+  text-align: center;
+}
+
+/* Only where there is a mouse or trackpad to drag and click with (full chart). */
+.chart-hint {
+  display: none;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* Resolves theme colors (color-mix() included) for the canvas; never visible. */
+.chart-probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ============================================================== Explore chart */
+
+/* Fills the container the Explore dialog gives it (one with a height, or a flex column). */
+.chart-full {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  margin-top: 0;
+}
+
+.chart-full .chart-plot {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 220px;
+  cursor: crosshair;
+}
+
+.chart-full .chart-legend {
+  margin-top: 8px;
+  font-size: 0.8125rem;
+}
+
+.chart-full .chart-tip {
+  font-size: 0.8125rem;
+}
+
+@media (pointer: fine) {
+  .chart-full .chart-hint {
+    display: block;
+  }
+}
+
+/* ===================================================================== phones */
+
+@media (max-width: 899.98px) {
+  .chart-compact .chart-plot {
+    height: clamp(160px, 32dvh, 280px);
+  }
+}

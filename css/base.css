@@ -490,8 +490,11 @@ body:has(> #timer-overlay:not([hidden])) #toasts {
   transition: opacity 120ms ease, visibility 0s linear 120ms;
 }
 
-/* .toast turns pointer events back on, and the fade keeps toasts visible for 120 ms. */
-body:has(> #timer-overlay:not([hidden])) :is(#toasts, #toasts *) {
+/* .toast turns pointer events back on, and the fade keeps toasts visible for 120 ms; what is
+   inside a toast inherits from it. Name the elements: with `#toasts *` (a subject that can be
+   any element) Chrome restyles the whole page at every change inside a dialog, and the
+   Explore dialog changes its tooltips on every frame (DESIGN.md 11.1). */
+body:has(> #timer-overlay:not([hidden])) :is(#toasts, .toast) {
   pointer-events: none;
 }
 

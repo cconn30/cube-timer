@@ -5,7 +5,7 @@
 // inside applyTheme(), and only touches storage through the injected object.
 
 import { Emitter } from './util/bus.js';
-import { isEventId, DEFAULT_EVENT_ID } from './events.js';
+import { isEventId, getEvent, isStatColumns, isChartSeries, DEFAULT_EVENT_ID } from './events.js';
 
 const SETTINGS_KEY = 'cubetimer:settings';
 const SYNC_KEY = 'cubetimer:sync';
@@ -75,12 +75,24 @@ export const DEFAULTS = Object.freeze({
   // remembered per device
   mbldCount: 2, // number of cubes for the next Multi-Blind attempt
   activeSessions: {}, // eventId -> session number selected on this device (may be a new, still-empty session)
+  // eventId -> the two stats shown in the times list, under the timer and drawn on the
+  // chart, e.g. { 333: ['ao5', 'ao100'] }; without an entry, logColumns() (see columnsFor())
+  statColumns: {},
+  // eventId -> what the charts draw: names from ['single', ...ev.stats], [] for nothing;
+  // without an entry, the singles and the two stats above (see chartSeriesFor())
+  chartSeries: {},
 });
 
 const isColor = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 const oneOf = (...values) => (v) => values.includes(v);
 const intIn = (min, max) => (v) => Number.isInteger(v) && v >= min && v <= max;
 const bool = (v) => typeof v === 'boolean';
+// A plain object (as JSON gives) from event ids to values that each pass valid(event, value).
+const perEvent = (valid) => (v) =>
+  v !== null &&
+  typeof v === 'object' &&
+  !Array.isArray(v) &&
+  Object.entries(v).every(([id, value]) => isEventId(id) && valid(getEvent(id), value));
 
 const VALIDATORS = {
   eventId: isEventId,
@@ -107,11 +119,11 @@ const VALIDATORS = {
   focusMode: bool,
   wakeLock: bool,
   mbldCount: intIn(2, 200),
-  activeSessions: (v) =>
-    v !== null &&
-    typeof v === 'object' &&
-    !Array.isArray(v) &&
-    Object.entries(v).every(([k, n]) => isEventId(k) && Number.isInteger(n) && n >= 1),
+  activeSessions: perEvent((ev, n) => Number.isInteger(n) && n >= 1),
+  // Two different keys of that event's stats (so never for Multi-Blind).
+  statColumns: perEvent(isStatColumns),
+  // Names from ['single', ...stats] of that event, no duplicates; may be empty.
+  chartSeries: perEvent(isChartSeries),
 };
 
 function clone(value) {
