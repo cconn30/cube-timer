@@ -1,0 +1,673 @@
+/*
+ * Panels (docs/DESIGN.md 11.4): the statistics table and progress chart (#stats-panel),
+ * the quick stats under the timer (#quick-stats), the times list (#log-panel), and the
+ * solve and average dialogs.
+ *
+ * Colors come only from the theme tokens in css/base.css, so every preset and custom
+ * color works here. Shared classes (.btn, .seg, .field, .input, .panel-title, ...) are
+ * used as base.css defines them; the rules below only lay out this package's markup.
+ */
+
+/* ================================================================ statistics */
+
+.stats-table {
+  width: 100%;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
+.stats-table :is(th, td) {
+  padding: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stats-table thead th {
+  padding: 0 8px 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.stats-table tbody th {
+  padding-right: 8px;
+  color: var(--muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+/* Two value columns of equal width; the label column takes what is left. */
+.stats-table td {
+  width: 38%;
+}
+
+.stats-mbld td {
+  width: auto;
+}
+
+.stat-btn,
+.qs-btn {
+  margin: 0;
+  border: 0;
+  background-color: transparent;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.stat-btn {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  text-align: right;
+}
+
+.stat-text,
+.stat-none {
+  display: block;
+  padding: 3px 8px;
+}
+
+.stat-none {
+  color: var(--subtle);
+}
+
+@media (hover: hover) {
+  .stat-btn:hover,
+  .qs-btn:hover {
+    background-color: var(--panel-2);
+  }
+}
+
+.stat-btn:active,
+.qs-btn:active {
+  background-color: var(--hover);
+}
+
+.stat-btn:focus-visible,
+.qs-btn:focus-visible {
+  outline-offset: 0;
+}
+
+.stats-summary {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.stats-summary abbr {
+  text-decoration: none;
+  cursor: help;
+}
+
+.stats-empty {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* ===================================================================== chart */
+
+.chart {
+  margin-top: 14px;
+}
+
+.chart-plot {
+  position: relative;
+  height: 132px;
+}
+
+.chart-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.chart-legend > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Legend keys repeat the canvas marks: dot, solid line, dashed line, cross. */
+.chart-key {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 10px;
+}
+
+.chart-key::before {
+  content: "";
+  position: absolute;
+}
+
+.chart-key-single::before {
+  top: 2px;
+  left: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--muted);
+}
+
+.chart-key-main::before,
+.chart-key-second::before {
+  top: 4px;
+  right: 0;
+  left: 0;
+  border-top: 2px solid var(--accent);
+}
+
+.chart-key-second::before {
+  border-top: 2px dashed var(--fg);
+}
+
+.chart-key-dnf::before {
+  content: "\00d7";
+  inset: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 10px;
+  text-align: center;
+}
+
+/* Resolves theme colors (color-mix() included) for the canvas; never visible. */
+.chart-probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* =============================================================== quick stats */
+
+.qs-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 12px;
+  padding-top: 4px;
+  color: var(--muted);
+  font-size: clamp(0.9375rem, 0.85rem + 0.45vw, 1.125rem);
+  line-height: 1.4;
+}
+
+.qs-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.qs-key {
+  color: var(--muted);
+}
+
+.qs-value {
+  color: var(--fg);
+}
+
+.qs-btn {
+  margin: 0 -4px;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+
+.qs-sep {
+  color: var(--subtle);
+}
+
+/* ================================================================ times list */
+
+/* The table scrolls on its own, under sticky column headers, while the title stays put. */
+#log-panel.log-view {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.log-head {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.log-count {
+  letter-spacing: 0;
+}
+
+.log-scope {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The negative margin lines the cell text up with the panel title. Positioned, so the
+   rows' screen reader notes (.sr-only, absolutely positioned) stay inside the list:
+   otherwise a note far down the list would make the whole page scrollable. */
+.log-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 -6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.log-table {
+  --log-font-size: 0.875rem;
+
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--log-font-size);
+  line-height: 1.3;
+}
+
+.log-table :is(th, td) {
+  height: 30px;
+  padding: 0 6px;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 28px;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.log-table tbody :is(th, td) {
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, var(--bg));
+}
+
+/* Room for the largest number shown: js/ui/log-view.js sets --log-n-digits (3 or more).
+   A tabular digit is up to about 0.64 of the text size in the common system fonts (San
+   Francisco 0.62, DejaVu Sans 0.636; Roboto and Segoe UI are narrower), and any room to
+   spare would come out of the time columns. A number that is still a little wider (digit
+   widths rounded to whole pixels) spills into the cell's 6px right padding rather than
+   turning into an ellipsis. Sized from --log-font-size rather than em: with table-layout:
+   fixed the header row sets the column widths, and its text is smaller than the rows'. */
+.log-table .log-n {
+  width: calc(var(--log-n-digits, 3) * 0.64 * var(--log-font-size) + 12px);
+  text-overflow: clip;
+}
+
+.log-table tbody .log-n {
+  color: var(--subtle);
+  font-weight: 400;
+}
+
+.log-table tbody .log-stat {
+  color: var(--muted);
+}
+
+.log-table tbody tr {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .log-table tbody tr:hover > * {
+    background-color: var(--panel);
+  }
+}
+
+.log-table tbody tr:focus-within > * {
+  background-color: var(--panel-2);
+}
+
+/* Personal best at the time it was set: an accent bar and number (plus screen reader text). */
+.log-table tbody tr.is-pb > .log-n {
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--accent);
+}
+
+.log-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 100%;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--fg);
+  text-align: right;
+}
+
+/* Cells clip their content, so draw the focus ring inside the button. */
+.log-open:focus-visible {
+  outline-offset: -2px;
+}
+
+.log-time {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.log-note {
+  color: var(--muted);
+}
+
+.log-more {
+  display: flex;
+  margin: 10px auto 4px;
+}
+
+.log-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.log-empty-title {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* ============================================================== solve dialog */
+
+.solve-view {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.solve-result {
+  text-align: center;
+}
+
+.solve-big {
+  font-family: var(--font-timer);
+  font-size: clamp(2.25rem, 9vw, 3.25rem);
+  font-weight: 650;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.solve-detail {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* The penalty buttons, centered, with a note under them when only DNF is possible. */
+.solve-penalty-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.solve-penalty > button {
+  min-width: 64px;
+  min-height: 36px;
+}
+
+.solve-penalty-note {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.solve-meta {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  font-size: 0.9375rem;
+}
+
+.solve-meta dt {
+  color: var(--muted);
+}
+
+.solve-meta dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.solve-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.solve-scramble-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.solve-scramble-head .icon-btn {
+  width: 36px;
+  height: 36px;
+  margin: -8px -6px -8px 0;
+}
+
+.solve-scramble-text {
+  max-height: 40dvh;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--panel);
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.solve-scramble-text > .muted {
+  font-family: var(--font-ui);
+}
+
+.solve-scramble-line {
+  display: block;
+}
+
+.solve-scramble-list {
+  margin: 0;
+  padding-left: 2.25em;
+}
+
+.solve-scramble-list > li + li {
+  margin-top: 4px;
+}
+
+.solve-cubes {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.solve-cubes > legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.solve-cubes-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.solve-cubes-error {
+  margin-top: 8px;
+  color: var(--danger);
+  font-size: 0.875rem;
+}
+
+/* ============================================================ average dialog */
+
+.avg-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.avg-summary {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.avg-note {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.avg-list {
+  border-top: 1px solid var(--border);
+}
+
+.avg-item {
+  display: grid;
+  grid-template-columns: 2.25em minmax(5.5em, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .avg-item:hover {
+    background-color: var(--panel);
+  }
+}
+
+.avg-pos {
+  color: var(--muted);
+  text-align: right;
+}
+
+.avg-result {
+  justify-self: start;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--fg);
+  font-weight: 650;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.avg-item.is-trimmed .avg-result {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.avg-scramble {
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.avg-scramble.is-missing {
+  font-family: var(--font-ui);
+  font-style: italic;
+}
+
+/* ===================================================================== phones */
+
+@media (max-width: 899.98px) {
+  .chart-plot {
+    height: clamp(160px, 32dvh, 280px);
+  }
+
+  .log-table {
+    --log-font-size: 0.9375rem;
+  }
+}
+
+@media (max-width: 479.98px) {
+  .avg-item {
+    grid-template-columns: 2em minmax(0, 1fr);
+  }
+
+  .avg-scramble {
+    grid-column: 2;
+  }
+
+  .solve-view {
+    gap: 14px;
+  }
+}
+
+/* Finger-sized rows and cells on touch screens. */
+@media (pointer: coarse) {
+  .log-table tbody :is(th, td) {
+    height: 40px;
+  }
+
+  .stat-btn {
+    min-height: 34px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stat-btn,
+  .qs-btn {
+    transition: none;
+  }
+}

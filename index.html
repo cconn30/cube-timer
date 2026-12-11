@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'">
+  <title>Cube Timer</title>
+  <meta name="description" content="A fast, minimal speedcubing timer for every WCA event: a log per event, WCA averages, scramble pictures, your own colors, offline use and private sync between your devices.">
+  <meta name="theme-color" content="#000000">
+
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <!-- Right for the default black theme; js/boot-theme.js switches it to "default" for a
+       light one. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Cube Timer">
+
+  <!-- Runs before the stylesheets load: puts the saved colors on <html>, and sets the
+       theme-color and status bar metas above to match, so the first paint already uses
+       them. -->
+  <script src="js/boot-theme.js"></script>
+
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/timer.css">
+  <link rel="stylesheet" href="css/scramble.css">
+  <link rel="stylesheet" href="css/panels.css">
+  <link rel="stylesheet" href="css/settings.css">
+</head>
+<body>
+  <noscript>
+    <div class="noscript">
+      <p><strong>Cube Timer needs JavaScript.</strong> Turn JavaScript on in your browser settings, then reload this page.</p>
+    </div>
+  </noscript>
+
+  <div id="app" data-tab="timer">
+    <header id="header"></header>
+    <aside id="sidebar">
+      <section id="stats-panel"></section>
+      <section id="log-panel"></section>
+    </aside>
+    <main id="main">
+      <section id="scramble-panel"></section>
+      <section id="timer-panel"></section>
+      <section id="quick-stats"></section>
+      <section id="scramble-image-panel"></section>
+    </main>
+    <nav id="tabbar"></nav>
+  </div>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

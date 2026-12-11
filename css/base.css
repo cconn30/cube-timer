@@ -1,0 +1,1491 @@
+/*
+ * Cube Timer: base styles (docs/DESIGN.md section 11).
+ *
+ * Theme tokens, a small reset, the app shell (desktop grid, phone tabs, focus mode),
+ * the header and tab bar, and the shared component classes every module uses.
+ *
+ * Every color below comes from the tokens in :root, which js/settings.js applyTheme()
+ * (and js/boot-theme.js before first paint) override on <html>. Keep it that way, so
+ * every preset and custom color works everywhere.
+ */
+
+/* ===================================================================== tokens */
+
+:root {
+  /* Theme: overridden on <html> by applyTheme() / boot-theme.js. */
+  --bg: #000000;
+  --fg: #ffffff;
+  --accent: #4ea1ff;
+  --timer-fg: var(--fg);
+  --ready: #30d158;
+  --holding: #ff453a;
+  --inspect: #ffd60a;
+  --font-timer: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --timer-scale: 1;
+  --scramble-scale: 1;
+
+  /* Derived from the theme. */
+  --muted: color-mix(in srgb, var(--fg) 62%, var(--bg));
+  --subtle: color-mix(in srgb, var(--fg) 38%, var(--bg));
+  --panel: color-mix(in srgb, var(--fg) 5%, var(--bg));
+  --panel-2: color-mix(in srgb, var(--fg) 9%, var(--bg));
+  --border: color-mix(in srgb, var(--fg) 14%, var(--bg));
+  --danger: #ff453a;
+  --good: #30d158;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 10px;
+  --gap: 12px;
+
+  /* Shell extras, also free for other modules to use. */
+  --hover: color-mix(in srgb, var(--fg) 14%, var(--bg));
+  --border-strong: color-mix(in srgb, var(--fg) 26%, var(--bg));
+  --accent-soft: color-mix(in srgb, var(--accent) 20%, var(--bg));
+  --surface: color-mix(in srgb, var(--fg) 3%, var(--bg));
+  --shadow: 0 16px 48px rgb(0 0 0 / 55%);
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 30%);
+  --scrim: rgb(0 0 0 / 55%);
+
+  /* Shell geometry. */
+  --header-h: 52px;
+  --tabbar-h: 56px;
+  --sidebar-w: clamp(280px, 24vw, 360px);
+  --scramble-image-w: min(48vw, 220px, 30dvh);
+
+  color-scheme: dark;
+}
+
+/* Light themes (data-theme is set by applyTheme() / boot-theme.js): the bright system
+   red and green are hard to read on a light background, so use their darker variants. */
+:root[data-theme="light"] {
+  --danger: #d70015;
+  --good: #248a3d;
+  --surface: var(--bg);
+  --shadow: 0 16px 48px rgb(0 0 0 / 18%);
+  --scrim: rgb(0 0 0 / 35%);
+}
+
+/* ====================================================================== reset */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  /* No double-tap zoom (rapid taps are common here); pinch zoom still works. */
+  touch-action: manipulation;
+  /* No pull-to-refresh or rubber-banding in the middle of a session. */
+  overscroll-behavior: none;
+  background-color: var(--bg);
+  color: var(--fg);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overscroll-behavior: none;
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  line-height: 1.45;
+  /* Times, counts and stats line up in columns everywhere. */
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+figure,
+blockquote,
+dl,
+dd,
+pre {
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+ul[role="list"],
+ol[role="list"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+img,
+picture,
+video,
+canvas {
+  display: block;
+  max-width: 100%;
+}
+
+input,
+button,
+textarea,
+select {
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+button,
+select,
+summary {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled {
+  cursor: not-allowed;
+}
+
+textarea {
+  resize: vertical;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.18em;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+hr {
+  height: 0;
+  margin: var(--gap) 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0.05em 0.45em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background-color: var(--panel);
+  font-size: 0.85em;
+  line-height: 1.4;
+  text-align: center;
+}
+
+/* Elements hidden with the attribute stay hidden even when a module gives them a display. */
+[hidden] {
+  display: none !important;
+}
+
+.icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+
+/* ============================================= focus, selection, scrollbars */
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--accent) 38%, var(--bg));
+  color: var(--fg);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--fg) 24%, var(--bg)) transparent;
+}
+
+/* Safari (and older Chromium) ignore the standard properties above. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background-color: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--fg) 24%, var(--bg));
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--subtle);
+}
+
+/* ================================================================= app shell */
+
+/* Phone first: header, the active tab, tab bar. Desktop (>= 900px) further below. */
+#app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "header"
+    "content"
+    "tabbar";
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+#header {
+  grid-area: header;
+}
+
+#sidebar,
+#main {
+  grid-area: content;
+  min-width: 0;
+  min-height: 0;
+}
+
+#tabbar {
+  grid-area: tabbar;
+}
+
+#sidebar {
+  display: flex;
+  flex-direction: column;
+}
+
+#stats-panel,
+#log-panel {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--gap) max(var(--gap), env(safe-area-inset-right)) var(--gap) max(var(--gap), env(safe-area-inset-left));
+}
+
+/* Timer area: scramble on top, the timer filling the middle, quick stats centered under
+   it, then the scramble picture (centered on phones, bottom-right on desktop). A hidden
+   picture leaves an empty panel, which collapses so the timer gets the room. */
+#main {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(min-content, 1fr) auto auto;
+  grid-template-areas:
+    "scramble"
+    "timer"
+    "quick"
+    "image";
+  padding: 8px max(var(--gap), env(safe-area-inset-right)) var(--gap) max(var(--gap), env(safe-area-inset-left));
+  /* Only very short screens (a phone on its side) ever need to scroll here. */
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+#scramble-panel {
+  grid-area: scramble;
+  min-width: 0;
+}
+
+#timer-panel {
+  grid-area: timer;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  /* Tap-and-hold area: no scrolling, zooming, text selection or iOS callout, and these
+     must be in place before a touch starts. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Typed entry lives inside the panel and must stay editable (iOS blocks input in
+   user-select: none subtrees). */
+#timer-panel :is(input, textarea, [contenteditable="true"]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+#quick-stats {
+  grid-area: quick;
+  min-width: 0;
+  text-align: center;
+}
+
+#scramble-image-panel {
+  grid-area: image;
+  position: relative;
+  justify-self: center;
+  /* An explicit width: the picture inside sizes itself to 100% of the panel. */
+  width: var(--scramble-image-w);
+  max-width: 100%;
+  margin-top: 8px;
+}
+
+#scramble-image-panel:empty {
+  display: none;
+}
+
+/* ------------------------------------------------------------ phone: tabs */
+
+@media (max-width: 899.98px) {
+  #app[data-tab="times"] #main,
+  #app[data-tab="stats"] #main,
+  #app:not([data-tab="times"], [data-tab="stats"]) #sidebar,
+  #app[data-tab="times"] #stats-panel,
+  #app[data-tab="stats"] #log-panel {
+    display: none;
+  }
+
+  #stats-panel,
+  #log-panel {
+    flex: 1 1 auto;
+  }
+
+  /* An attempt can start on another tab (a keyboard on a tablet): keep the timer
+     visible. Focus mode covers inspecting/ready/running ... */
+  html.is-solving #app #main {
+    display: grid;
+  }
+
+  /* ... and without focus mode the timer's own state classes do. Kept as a separate rule
+     so browsers without :has() still apply the one above. */
+  #app #main:has(> #timer-panel:is(.is-inspecting, .is-holding, .is-ready, .is-running)) {
+    display: grid;
+  }
+
+  #app:is([data-tab="times"], [data-tab="stats"]) #timer-panel:is(.is-inspecting, .is-holding, .is-ready, .is-running) {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    background-color: var(--bg);
+  }
+}
+
+/* ---------------------------------------------------------------- desktop */
+
+@media (min-width: 900px) {
+  :root {
+    --header-h: 56px;
+    --scramble-image-w: min(280px, 36dvh);
+  }
+
+  #app {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "header  header"
+      "sidebar main";
+  }
+
+  #sidebar {
+    grid-area: sidebar;
+    border-right: 1px solid var(--border);
+  }
+
+  /* Stats on top at their natural height (up to most of the column); the times list
+     takes the rest and scrolls. */
+  #stats-panel {
+    flex: 0 1 auto;
+    max-height: 62%;
+    padding: 16px 16px 14px max(16px, env(safe-area-inset-left));
+    border-bottom: 1px solid var(--border);
+  }
+
+  #log-panel {
+    flex: 1 1 0;
+    padding: 14px 16px max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  #main {
+    grid-area: main;
+    padding: 20px max(28px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) 28px;
+  }
+
+  /* qqtimer-style: the picture sits in the bottom-right corner. */
+  #scramble-image-panel {
+    justify-self: end;
+  }
+}
+
+/* -------------------------------------------------------------- focus mode */
+
+/* js/ui/timer-view.js sets html.is-solving while an attempt is underway (when the
+   "hide everything while solving" setting is on). Everything but the timer fades out and
+   the timer panel covers the screen, so the time sits in the middle of it. Only
+   siblings of #timer-panel fade: opacity on an ancestor would fade the timer too. */
+#header,
+#sidebar,
+#scramble-panel,
+#quick-stats,
+#scramble-image-panel,
+#tabbar,
+#toasts {
+  transition: opacity 120ms ease, visibility 0s linear 0s;
+}
+
+html.is-solving :is(#header, #sidebar, #scramble-panel, #quick-stats, #scramble-image-panel, #tabbar, #toasts) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease, visibility 0s linear 120ms;
+}
+
+html.is-solving #timer-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+/* Toasts during an attempt, focus mode or not. js/ui/timer-view.js shows #timer-overlay
+   exactly while an attempt is underway, to catch the stop tap. The toasts can sit in the
+   top layer (js/ui/toast.js shows them as a popover, to stay above dialogs), which is
+   above the overlay, so a tap on one would miss the timer: hide them and let every touch
+   through. Separate rules, so browsers without :has() still apply the focus-mode rule. */
+body:has(> #timer-overlay:not([hidden])) #toasts {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease, visibility 0s linear 120ms;
+}
+
+/* .toast turns pointer events back on, and the fade keeps toasts visible for 120 ms. */
+body:has(> #timer-overlay:not([hidden])) :is(#toasts, #toasts *) {
+  pointer-events: none;
+}
+
+/* ==================================================================== header */
+
+/* The top inset is the status bar height only where the page is drawn under the bar: an
+   iOS Home Screen app with a dark theme ('black-translucent', see js/boot-theme.js). With a
+   light theme ('default') the page starts below the bar and the inset is 0. */
+#header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: calc(var(--header-h) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(var(--gap), env(safe-area-inset-right)) 0 max(var(--gap), env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg);
+}
+
+.hdr-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hdr-start {
+  flex: 1 1 auto;
+}
+
+.hdr-end {
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* Picker: an invisible native <select> stretched over a styled face. */
+.hdr-pick {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  border-radius: 9px;
+}
+
+.hdr-pick-face {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  background-color: var(--panel);
+  color: var(--fg);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.hdr-pick-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hdr-pick-short {
+  display: none;
+}
+
+.hdr-pick-chev {
+  color: var(--muted);
+}
+
+.hdr-pick > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  opacity: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: var(--bg);
+  color: var(--fg);
+  /* 16px keeps iOS from zooming the page when the select takes focus. */
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.hdr-pick > select:disabled {
+  cursor: not-allowed;
+}
+
+.hdr-pick option {
+  background-color: var(--bg);
+  color: var(--fg);
+}
+
+.hdr-pick.is-disabled .hdr-pick-face {
+  opacity: 0.45;
+}
+
+@media (hover: hover) {
+  .hdr-pick:not(.is-disabled):hover .hdr-pick-face {
+    border-color: var(--border-strong);
+    background-color: var(--panel-2);
+  }
+}
+
+.hdr-pick:has(> select:focus-visible) .hdr-pick-face {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@supports not selector(:has(*)) {
+  .hdr-pick:focus-within .hdr-pick-face {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Sync indicator: icon plus a short label (the label hides on narrow screens). */
+.icon-btn.hdr-sync {
+  width: auto;
+  min-width: 40px;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.icon-btn.hdr-sync:is([data-state="error"], [data-state="auth"]) {
+  color: var(--danger);
+}
+
+@media (max-width: 599.98px) {
+  #header,
+  .hdr-group {
+    gap: 4px;
+  }
+
+  .hdr-pick-long {
+    display: none;
+  }
+
+  .hdr-pick-short {
+    display: inline;
+  }
+
+  .hdr-pick-face {
+    padding: 0 6px 0 10px;
+  }
+
+  .icon-btn.hdr-sync {
+    width: 40px;
+    padding: 0;
+  }
+
+  .hdr-sync-label {
+    display: none;
+  }
+}
+
+@media (max-width: 359.98px) {
+  #header {
+    padding-right: max(8px, env(safe-area-inset-right));
+    padding-left: max(8px, env(safe-area-inset-left));
+  }
+
+  .hdr-pick-chev {
+    display: none;
+  }
+
+  .hdr-pick-face {
+    padding: 0 10px;
+  }
+
+  #header .icon-btn {
+    width: 36px;
+  }
+}
+
+/* =================================================================== tab bar */
+
+#tabbar {
+  display: flex;
+  align-items: stretch;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border-top: 1px solid var(--border);
+  background-color: var(--bg);
+}
+
+/* The tab bar is for narrow screens only; wide screens show the sidebar instead. (This must
+   come after the rule above, which would otherwise win.) */
+@media (min-width: 900px) {
+  #tabbar {
+    display: none;
+  }
+}
+
+.tabbar-btn {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: var(--tabbar-h);
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 12px;
+  background-color: transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.tabbar-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 28px;
+  border-radius: 999px;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.tabbar-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Active tab: label brightens and a pill appears behind the icon (shape, not only color). */
+.tabbar-btn[aria-current="page"] {
+  color: var(--fg);
+}
+
+.tabbar-btn[aria-current="page"] .tabbar-icon {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.tabbar-btn:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (hover: hover) {
+  .tabbar-btn:hover {
+    color: var(--fg);
+  }
+}
+
+/* ======================================================== shared components */
+
+/* Buttons. Variants only swap the custom properties. */
+.btn {
+  --btn-bg: var(--panel-2);
+  --btn-hover: var(--hover);
+  --btn-fg: var(--fg);
+  --btn-border: var(--border);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--btn-border);
+  border-radius: 9px;
+  background-color: var(--btn-bg);
+  color: var(--btn-fg);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.btn-primary {
+  --btn-bg: var(--accent);
+  --btn-hover: color-mix(in srgb, var(--accent) 85%, var(--fg));
+  /* The page background contrasts with the accent in every preset. */
+  --btn-fg: var(--bg);
+  --btn-border: transparent;
+}
+
+.btn-danger {
+  --btn-bg: var(--danger);
+  --btn-hover: color-mix(in srgb, var(--danger) 85%, var(--fg));
+  --btn-fg: var(--bg);
+  --btn-border: transparent;
+}
+
+.btn-ghost {
+  --btn-bg: transparent;
+  --btn-hover: var(--panel-2);
+  --btn-border: transparent;
+}
+
+.btn-sm {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+}
+
+@media (hover: hover) {
+  .btn:hover:not(:disabled, [aria-disabled="true"]) {
+    background-color: var(--btn-hover);
+  }
+}
+
+.btn:active:not(:disabled, [aria-disabled="true"]) {
+  background-color: var(--btn-hover);
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Icon-only button; give it an aria-label. */
+.icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background-color: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+@media (hover: hover) {
+  .icon-btn:hover:not(:disabled) {
+    background-color: var(--panel-2);
+    color: var(--fg);
+  }
+}
+
+.icon-btn:active:not(:disabled) {
+  background-color: var(--hover);
+  color: var(--fg);
+}
+
+.icon-btn[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Segmented control: <div class="seg"><button aria-pressed="true">OK</button>...</div> */
+.seg {
+  display: inline-flex;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--panel);
+}
+
+.seg > button {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background-color: transparent;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+@media (hover: hover) {
+  .seg > button:hover:not(:disabled, [aria-pressed="true"]) {
+    background-color: var(--panel-2);
+    color: var(--fg);
+  }
+}
+
+.seg > button[aria-pressed="true"] {
+  background-color: var(--accent);
+  color: var(--bg);
+}
+
+.seg > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Form field: a label (or a span) followed by its control, plus an optional hint. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field > :is(label, legend, span, .field-label):first-child {
+  color: var(--fg);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.field-hint {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.input,
+.select {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background-color: var(--bg);
+  color: var(--fg);
+  /* 16px keeps iOS from zooming in when the field takes focus. */
+  font-size: 1rem;
+  line-height: 1.3;
+  transition: border-color 120ms ease;
+}
+
+.input::placeholder {
+  color: var(--subtle);
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  :is(.input, .select):hover:not(:disabled, :focus) {
+    border-color: var(--border-strong);
+  }
+}
+
+:is(.input, .select):focus-visible {
+  border-color: var(--accent);
+  outline-offset: 1px;
+}
+
+:is(.input, .select):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+textarea.input {
+  min-height: 88px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+/* Themed chevron drawn with two gradients, so it follows the text colors. */
+.select {
+  padding-right: 36px;
+  -webkit-appearance: none;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.select option {
+  background-color: var(--bg);
+  color: var(--fg);
+}
+
+/* Switch: <input type="checkbox" class="switch" role="switch">, or a
+   <label class="switch"> wrapping the checkbox and its text. */
+input[type="checkbox"].switch,
+.switch input[type="checkbox"] {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: color-mix(in srgb, var(--fg) 24%, var(--bg));
+  vertical-align: middle;
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+
+input[type="checkbox"].switch::before,
+.switch input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: var(--fg);
+  box-shadow: var(--shadow-sm);
+  transition: transform 160ms ease, background-color 160ms ease;
+}
+
+input[type="checkbox"].switch:checked,
+.switch input[type="checkbox"]:checked {
+  background-color: var(--accent);
+}
+
+/* The knob takes the page background when on: it contrasts with the accent in every preset. */
+input[type="checkbox"].switch:checked::before,
+.switch input[type="checkbox"]:checked::before {
+  background-color: var(--bg);
+  transform: translateX(18px);
+}
+
+input[type="checkbox"].switch:disabled,
+.switch input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.switch:not(input) {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.panel {
+  padding: var(--gap);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--panel);
+}
+
+.panel-title {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background-color: var(--panel-2);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.badge-accent {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+}
+
+.badge-good {
+  background-color: color-mix(in srgb, var(--good) 18%, var(--bg));
+  color: var(--good);
+}
+
+.badge-danger {
+  background-color: color-mix(in srgb, var(--danger) 18%, var(--bg));
+  color: var(--danger);
+}
+
+.spin {
+  transform-origin: 50% 50%;
+  animation: ct-spin 1s linear infinite;
+}
+
+@keyframes ct-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* =================================================================== dialogs */
+
+/* js/ui/dialog.js treats a click that starts and ends on the <dialog> itself as a
+   backdrop click, so the dialog has no padding or border: .dlg-inner covers the whole box. */
+.dlg {
+  --dlg-max-h: min(88dvh, 820px);
+
+  width: min(520px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  max-height: var(--dlg-max-h);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background-color: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.dlg[open] {
+  animation: ct-dialog-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.dlg:focus {
+  outline: none;
+}
+
+/* Older Safari does not pass custom properties to ::backdrop, hence the fallback. */
+.dlg::backdrop {
+  background-color: var(--scrim, rgb(0 0 0 / 55%));
+}
+
+.dlg[open]::backdrop {
+  animation: ct-fade-in 160ms ease;
+}
+
+.dlg-normal {
+  width: min(520px, calc(100% - 24px));
+}
+
+.dlg-wide {
+  width: min(760px, calc(100% - 24px));
+}
+
+/* A fixed height keeps tabbed content (settings) from jumping between tabs. */
+.dlg-full {
+  width: min(760px, calc(100% - 24px));
+  height: var(--dlg-max-h);
+}
+
+.dlg-inner {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--dlg-max-h);
+}
+
+.dlg-full .dlg-inner {
+  height: 100%;
+}
+
+.dlg-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 10px 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dlg-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.icon-btn.dlg-close {
+  flex: none;
+}
+
+.dlg-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 18px 20px 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.dlg-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.dlg-message {
+  margin: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 599.98px) {
+  .dlg-actions > .btn {
+    flex: 1 1 auto;
+  }
+
+  /* Full-screen sheet on phones. */
+  .dlg-full {
+    --dlg-max-h: 100dvh;
+
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .dlg-full .dlg-head {
+    padding: max(12px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 12px max(20px, env(safe-area-inset-left));
+  }
+
+  .dlg-full .dlg-body {
+    padding-right: max(20px, env(safe-area-inset-right));
+    padding-left: max(20px, env(safe-area-inset-left));
+  }
+
+  .dlg-full .dlg-body:last-child {
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+
+  .dlg-full .dlg-actions {
+    padding: 12px max(20px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  }
+}
+
+@keyframes ct-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@keyframes ct-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ==================================================================== toasts */
+
+/* Bottom center, above the tab bar on phones. Also neutralizes the UA popover styles in
+   case the container is ever shown as a popover (to sit above open dialogs). While a modal
+   dialog is open the stack lives inside it (js/ui/toast.js), so it inherits from it. */
+.toasts {
+  position: fixed;
+  inset: auto max(12px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: inherit;
+  overflow: visible;
+  pointer-events: none;
+}
+
+@media (max-width: 899.98px) {
+  .toasts {
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px);
+  }
+}
+
+.toast {
+  --toast-dot: var(--muted);
+
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(480px, 100%);
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--fg) 10%, var(--bg));
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  pointer-events: auto;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.toast::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--toast-dot);
+}
+
+.toast-in {
+  opacity: 1;
+  transform: none;
+}
+
+.toast-msg {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toast-info {
+  --toast-dot: var(--muted);
+}
+
+.toast-success {
+  --toast-dot: var(--good);
+}
+
+.toast-error {
+  --toast-dot: var(--danger);
+
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--bg));
+  background-color: color-mix(in srgb, var(--danger) 18%, var(--bg));
+}
+
+.toast-pb {
+  --toast-dot: var(--accent);
+
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--bg));
+  background-color: color-mix(in srgb, var(--accent) 22%, var(--bg));
+  font-weight: 600;
+}
+
+.toast-action {
+  flex: none;
+  min-height: 32px;
+  margin: -6px -8px -6px 2px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background-color: transparent;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.toast-pb .toast-action {
+  color: var(--fg);
+}
+
+@media (hover: hover) {
+  .toast-action:hover {
+    background-color: var(--hover);
+  }
+}
+
+/* ======================================================= fallback messages */
+
+.noscript {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px max(24px, env(safe-area-inset-right)) 24px max(24px, env(safe-area-inset-left));
+  background-color: var(--bg);
+  color: var(--fg);
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.noscript p {
+  max-width: 32rem;
+}
+
+/* Startup failure message added by js/main.js. */
+.fatal {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 1000;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 14px 16px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background-color: color-mix(in srgb, var(--danger) 18%, var(--bg));
+  color: var(--fg);
+  line-height: 1.45;
+}
+
+/* ============================================================ reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  #header,
+  #sidebar,
+  #scramble-panel,
+  #quick-stats,
+  #scramble-image-panel,
+  #tabbar,
+  #toasts,
+  html.is-solving :is(#header, #sidebar, #scramble-panel, #quick-stats, #scramble-image-panel, #tabbar, #toasts) {
+    transition: none;
+  }
+
+  /* Separate rule: browsers without :has() would drop the whole list above. */
+  body:has(> #timer-overlay:not([hidden])) #toasts {
+    transition: none;
+  }
+
+  .spin {
+    animation: none;
+  }
+
+  .dlg[open],
+  .dlg[open]::backdrop {
+    animation: none;
+  }
+
+  .toast {
+    transform: none;
+    transition: opacity 120ms linear;
+  }
+
+  input[type="checkbox"].switch::before,
+  .switch input[type="checkbox"]::before,
+  .tabbar-icon {
+    transition: none;
+  }
+}

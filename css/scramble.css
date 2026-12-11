@@ -1,0 +1,247 @@
+/*
+ * Scramble (js/ui/scramble-view.js, docs/DESIGN.md 7.3): the scramble text and its actions
+ * in #scramble-panel, and the scramble picture in #scramble-image-panel.
+ *
+ * css/base.css places both panels in the app shell, gives the picture panel its width
+ * (--scramble-image-w) and fades both panels out in focus mode (html.is-solving).
+ * Theme tokens only.
+ */
+
+/* ===================================================================== text */
+
+.scramble {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px var(--gap);
+}
+
+.scramble-main {
+  min-width: 0;
+}
+
+.scramble-body {
+  /* A size container: long scrambles adapt to the width they get (see below). */
+  container: scramble-text / inline-size;
+  /* The "scramble size" setting scales the text. */
+  font-size: calc(1.35rem * var(--scramble-scale));
+  line-height: 1.5;
+}
+
+.scramble-text {
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  text-align: center;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Each move is its own span, so long scrambles wrap between moves, never inside "(1, -3)". */
+.scramble-move {
+  white-space: nowrap;
+}
+
+/* Megaminx: one row per line (the rows are separated by newlines in the text), with the
+   text small enough that a row of 11 moves fits the column. */
+.scramble-text.is-lines {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  font-size: min(1em, calc(3.7cqi * var(--scramble-scale)));
+  text-align: start;
+  white-space: pre-line;
+}
+
+/* Multi-Blind: a numbered list that scrolls when there are many cubes. */
+.scramble-list {
+  max-height: min(40dvh, 24em);
+  margin: 0;
+  padding: 0 0 0 3.2em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  text-align: start;
+}
+
+.scramble-list > li + li {
+  margin-top: 0.25em;
+}
+
+.scramble-list > li::marker {
+  color: var(--muted);
+  font-size: 0.8em;
+}
+
+/* In a narrow column (phones), the long scrambles of the big cubes and Square-1 (the view
+   sets these classes by event) and Multi-Blind lists get smaller text, so the timer keeps
+   its room. The scramble size setting still scales them. */
+@container scramble-text (max-width: 600px) {
+  .scramble-text.is-long,
+  .scramble-list {
+    font-size: 0.82em;
+  }
+
+  .scramble-text.is-longer {
+    font-size: 0.64em;
+  }
+}
+
+.scramble-placeholder {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 0.8em;
+  /* As tall as one line of scramble text (1.5 / 0.8), so the layout does not jump. */
+  line-height: 1.875;
+  text-align: center;
+}
+
+/* "Random-move scramble (offline)" (also .muted). */
+.scramble-note {
+  margin-top: 2px;
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  text-align: center;
+}
+
+/* ================================================================== actions */
+
+.scramble-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.scramble-actions .icon-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Multi-Blind "Cubes" stepper. */
+.scramble-cubes {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 8px;
+}
+
+.scramble-cubes-label {
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.icon-btn.scramble-step {
+  color: var(--fg);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.input.scramble-cubes-input {
+  width: 4.25em;
+  padding-right: 6px;
+  padding-left: 6px;
+  text-align: center;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.scramble-cubes-input::-webkit-outer-spin-button,
+.scramble-cubes-input::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* ================================================================== picture */
+
+/* Collapsed: the picture is hidden (by the user, for Multi-Blind, or for a scramble it cannot
+   draw). The view empties the panel and sets [hidden]; it takes no room at all. */
+#scramble-image-panel[hidden],
+#scramble-image-panel:empty {
+  display: none;
+}
+
+/* As wide as the panel (css/base.css sizes it); the caps only matter if the panel is wider. */
+.scramble-image {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+  margin-inline: auto;
+}
+
+/*
+ * The picture's box: 3:2, its height taken from its width alone. The player inside is
+ * positioned (it adds nothing to this box's height), and paint containment plus overflow
+ * clip everything to the box, so the drawing can never spill onto the quick stats or
+ * anything else, whatever the puzzle or the screen width.
+ * On dark themes the puzzle sits on a slightly raised panel color.
+ */
+.scramble-image-frame {
+  position: relative;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  contain: layout paint;
+  border-radius: var(--radius);
+  background-color: var(--panel);
+}
+
+/* Light themes: white and yellow stickers would vanish on a light background, so the
+   puzzle gets a dark backdrop (the text color is the dark one on these themes). */
+:root[data-theme="light"] .scramble-image-frame {
+  background-color: color-mix(in srgb, var(--fg) 90%, var(--bg));
+}
+
+/*
+ * The player fills the box exactly. Its absolute position gives it a definite width and
+ * height in every browser, which the drawing inside it needs to fit itself to the box (an
+ * auto height from aspect-ratio is not definite everywhere).
+ * Never set `display` on twisty-player: display: block draws nothing, and its own
+ * :host { display: grid } is what makes the drawing fill the player.
+ */
+.scramble-image-frame > twisty-player {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* While the next scramble is generated, the old drawing is hidden; the box keeps its place
+   so nothing on the page moves. */
+.scramble-image-frame.is-pending > twisty-player {
+  visibility: hidden;
+}
+
+/* The picture's own hide button, in its top-right corner. */
+.icon-btn.scramble-image-hide {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--bg) 72%, transparent);
+  color: var(--fg);
+}
+
+/* ==================================================================== phones */
+
+@media (max-width: 899.98px) {
+  .scramble {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .scramble-actions {
+    justify-content: center;
+  }
+
+  .scramble-image {
+    max-width: 200px;
+  }
+}

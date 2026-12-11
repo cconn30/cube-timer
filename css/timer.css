@@ -1,0 +1,286 @@
+/*
+ * Timer (js/ui/timer-view.js, docs/DESIGN.md 6.4): the big display and its state colors,
+ * the full-screen #timer-overlay with its Cancel inspection button, typed entry, the
+ * last-solve bar and the Multi-Blind result dialog.
+ *
+ * css/base.css places #timer-panel in the app shell (grid area, centering, focus mode,
+ * safe-area padding). The touch rules are repeated here because the timer's input layer
+ * depends on them: touch-action is fixed when a gesture starts, so it must already be in
+ * place on the panel and the overlay before the first touch.
+ */
+
+/* ================================================================= panel */
+
+#timer-panel {
+  /* Digit size before the user's "timer size" setting (--timer-scale). */
+  --timer-base: clamp(4rem, min(17vw, 30dvh), 11rem);
+
+  gap: 4px;
+  min-height: 12rem;
+  padding: 8px 0;
+  color: var(--timer-fg);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Typed entry: the panel is an ordinary form area again. */
+#timer-panel.is-typing {
+  touch-action: manipulation;
+  -webkit-user-select: auto;
+  user-select: auto;
+}
+
+/* Catches every touch and click while an attempt is underway, so a stop tap never lands on
+   a button. Transparent: the timer under it stays visible. Its only content is the Cancel
+   button below, shown during an inspection (never while running). */
+#timer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: transparent;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Cancel during an inspection: touch has no Escape key, and every other tap on the overlay
+   is a timer press. In the top corner, away from where a finger lands to start the solve.
+   Solid, so it reads on every theme and over whatever the transparent overlay covers. */
+#timer-overlay .timer-cancel {
+  --btn-border: var(--border-strong);
+
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
+  min-width: 44px;
+  min-height: 44px;
+  box-shadow: var(--shadow-sm);
+}
+
+/* ============================================================== display */
+
+/* The size container lets long results shrink to the panel width (see --timer-em). */
+.timer-stage {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.timer-display {
+  --timer-size: calc(var(--timer-base) * var(--timer-scale, 1));
+
+  max-width: 100%;
+  color: var(--timer-fg);
+  font-family: var(--font-timer);
+  font-size: var(--timer-size);
+  /* js/ui/timer-view.js sets --timer-em to the text's approximate width in em, so
+     "1:02:03.45" or "DNF (2/5 40:00)" still fit. Browsers without container units keep
+     the declaration above. */
+  font-size: min(var(--timer-size), calc(94cqi / var(--timer-em, 3)));
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1.1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* State colors. The note under the digits says the state in words too ("Hold…", "Ready"),
+   so color is never the only signal. */
+#timer-panel.is-inspecting :is(.timer-display, .timer-note) {
+  color: var(--inspect);
+}
+
+#timer-panel.is-holding :is(.timer-display, .timer-note) {
+  color: var(--holding);
+}
+
+#timer-panel.is-ready :is(.timer-display, .timer-note) {
+  color: var(--ready);
+}
+
+/* State words, memo split, penalty details. Keeps its height so the digits never jump. */
+.timer-note {
+  min-height: 1.5em;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: clamp(0.9375rem, 0.85rem + 0.5vw, 1.125rem);
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* =========================================================== typed entry */
+
+.timer-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(100%, 26rem);
+}
+
+.timer-entry-row {
+  display: flex;
+  gap: 8px;
+}
+
+.timer-entry-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 56px;
+  font-family: var(--font-timer);
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.timer-entry-row > .btn {
+  min-height: 56px;
+  padding: 0 20px;
+}
+
+.timer-entry-error {
+  min-height: 1.4em;
+  color: var(--danger);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* ======================================================= last-solve bar */
+
+.timer-last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 8px;
+  max-width: 100%;
+  margin-top: 6px;
+  color: var(--fg);
+}
+
+/* During an attempt the bar keeps its space (no layout jump) but cannot be seen or used. */
+.timer-last.is-concealed {
+  visibility: hidden;
+}
+
+.timer-last-result {
+  padding: 0 4px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* On a phone "Last: …" (typed times) gets its own line, so the buttons stay in one row
+   instead of the delete button wrapping on its own. */
+@media (max-width: 30rem) {
+  .timer-last-result {
+    flex: 1 1 100%;
+    text-align: center;
+  }
+}
+
+/* Why OK and +2 are off (a DNF entered without a time): its own line under the buttons. */
+.timer-last-note {
+  flex: 1 1 100%;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+@media (hover: hover) {
+  .timer-last-delete:hover:not(:disabled) {
+    color: var(--danger);
+  }
+}
+
+/* Fingers need bigger targets than a mouse. */
+@media (pointer: coarse) {
+  .timer-last .seg > button {
+    min-width: 52px;
+    min-height: 40px;
+  }
+
+  .timer-last .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* ================================================== Multi-Blind dialog */
+
+.timer-mbld {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.timer-mbld-time {
+  color: var(--muted);
+}
+
+.timer-mbld-time strong {
+  color: var(--fg);
+  font-family: var(--font-timer);
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.timer-mbld-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.timer-mbld-row > .field {
+  flex: 1 1 8rem;
+}
+
+.timer-mbld-of {
+  padding-bottom: 10px;
+  color: var(--muted);
+}
+
+.timer-mbld-input {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.timer-mbld-error {
+  min-height: 1.4em;
+  color: var(--danger);
+  font-size: 0.875rem;
+}
+
+/* ================================================================ phones */
+
+@media (max-width: 899.98px) {
+  #timer-panel {
+    /* Bigger relative to the width than on desktop; capped by the height for phones held
+       sideways. */
+    --timer-base: clamp(3.5rem, min(22vw, 26dvh), 9rem);
+
+    min-height: 10rem;
+  }
+}
+
+@media (max-width: 359.98px) {
+  .timer-entry-row > .btn {
+    padding: 0 14px;
+  }
+
+  .timer-last {
+    gap: 4px 6px;
+  }
+}

@@ -1,0 +1,710 @@
+/*
+ * Cube Timer: settings dialog (js/ui/settings-dialog.js, docs/DESIGN.md 11.5).
+ *
+ * Only the theme tokens from css/base.css are used, so every preset and custom color
+ * works here too. The shared classes (.btn, .seg, .switch, .field, .input, .select, kbd,
+ * .dlg-*) come from base.css; the dialog is a .dlg-full sheet (760px wide, fixed height,
+ * full screen on phones). The pairing QR code is the one exception to the color rule:
+ * its SVG is always black on white, because cameras need that contrast.
+ * Classes are prefixed "st-".
+ */
+
+/* ======================================================================= tabs */
+
+/* Sticks to the top of the scrolling .dlg-body. The negative margins pull it over the
+   body's padding (18px top, 20px sides in base.css) so scrolled content never peeks
+   around it. */
+.st-tabs {
+  position: sticky;
+  /* Sticky offsets start inside the scroller's padding (.dlg-body has 18px at the top);
+     -18px pins the bar to the very top, so nothing scrolls past above it. */
+  top: -18px;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  margin: -18px -20px 18px;
+  padding: 6px 20px 0;
+  border-bottom: 1px solid var(--border);
+  background-color: var(--surface);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.st-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.st-tab {
+  --tab-pad: 14px;
+
+  position: relative;
+  flex: none;
+  min-height: 44px;
+  padding: 0 var(--tab-pad);
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  background-color: transparent;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.st-tab[aria-selected="true"] {
+  color: var(--fg);
+}
+
+/* The underline marks the selected tab without relying on color alone. */
+.st-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto calc(var(--tab-pad) - 4px) -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background-color: var(--accent);
+}
+
+@media (hover: hover) {
+  .st-tab:hover {
+    background-color: var(--panel);
+    color: var(--fg);
+  }
+}
+
+.st-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ============================================================ panel layout */
+
+.st-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.st-panel:focus-visible {
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.st-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.st-section-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.st-panel p {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.st-lead {
+  font-size: 1rem;
+}
+
+.st-help {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.st-label {
+  display: block;
+  font-weight: 600;
+}
+
+.st-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Long labels may wrap instead of overflowing a 320px screen. */
+.st-actions > .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.st-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 50%, var(--border));
+  border-radius: var(--radius);
+  background-color: color-mix(in srgb, var(--danger) 10%, var(--bg));
+  color: var(--fg);
+  font-size: 0.875rem;
+}
+
+.st-warning > .icon {
+  margin-top: 1px;
+  color: var(--danger);
+}
+
+.st-error {
+  color: var(--danger);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.st-feedback {
+  min-height: 1.5em;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* ============================================ setting rows (switch, segments) */
+
+.st-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.st-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.st-rows > .st-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.st-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.st-row-stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* Segmented controls with several options wrap on narrow screens. */
+.st-row-stack > .seg {
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+/* =============================================================== appearance */
+
+/* A small copy of the timer screen, drawn with the live theme variables. */
+.st-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--bg);
+  color: var(--fg);
+  text-align: center;
+  overflow: hidden;
+}
+
+.st-preview-scramble {
+  max-width: 100%;
+  font-family: var(--font-mono);
+  font-size: calc(0.95rem * var(--scramble-scale, 1));
+  line-height: 1.35;
+}
+
+.st-preview-time {
+  color: var(--timer-fg);
+  font-family: var(--font-timer);
+  font-size: min(calc(2.75rem * var(--timer-scale, 1)), 20vw);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.05;
+}
+
+.st-preview-states {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 14px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.st-preview-ready {
+  color: var(--ready);
+}
+
+.st-preview-holding {
+  color: var(--holding);
+}
+
+.st-preview-inspect {
+  color: var(--inspect);
+}
+
+.st-preview-accent {
+  color: var(--accent);
+}
+
+/* Preset swatches. Each sample gets its preset's colors as --sw-* custom properties. */
+.st-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+
+.st-swatch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--panel);
+  color: var(--fg);
+  text-align: left;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+@media (hover: hover) {
+  .st-swatch:hover {
+    background-color: var(--panel-2);
+  }
+}
+
+.st-swatch[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.st-swatch-sample {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  background-color: var(--sw-bg);
+  color: var(--sw-fg);
+  font-family: var(--font-timer);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.st-swatch-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background-color: var(--sw-accent);
+}
+
+.st-swatch-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 2px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* A check mark, so the selection does not depend on color (aria-pressed tells assistive
+   technology; the empty alternative text keeps it from being read twice). */
+.st-swatch[aria-pressed="true"] .st-swatch-name::after {
+  content: "\2713";
+  content: "\2713" / "";
+  color: var(--accent);
+}
+
+/* Color pickers */
+.st-colors {
+  display: flex;
+  flex-direction: column;
+}
+
+.st-color-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 48px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.st-color-row:first-child {
+  border-top: 0;
+}
+
+.st-color-label {
+  flex: 1 1 6rem;
+  font-weight: 600;
+}
+
+.st-color-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.st-color-input {
+  width: 48px;
+  height: 34px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background-color: var(--panel);
+  cursor: pointer;
+}
+
+.st-color-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.st-color-input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 5px;
+}
+
+.st-color-input::-moz-color-swatch {
+  border: 0;
+  border-radius: 5px;
+}
+
+.st-color-input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.st-color-hex {
+  min-width: 4.6em;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.st-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.st-check-input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.st-colors > .st-help {
+  margin-top: 6px;
+}
+
+/* Font and size sliders */
+.st-font-field {
+  max-width: 20rem;
+}
+
+.st-range-row {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) minmax(0, 1fr) 3.5rem;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 0;
+}
+
+.st-range {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.st-range-value {
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: right;
+}
+
+/* ===================================================================== sync */
+
+.st-sync-setup,
+.st-sync-connected {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.st-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1.5em;
+  line-height: 1.5;
+}
+
+.st-steps li::marker {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.st-sync-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 30rem;
+}
+
+.st-sync-status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--panel);
+}
+
+.st-sync-status > [role="status"] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+/* Status pill: icon + label (the label carries the meaning; the color only helps). */
+.st-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background-color: var(--panel-2);
+  color: var(--fg);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.st-pill > .icon {
+  color: var(--muted);
+}
+
+.st-pill[data-state="idle"] > .icon {
+  color: var(--good);
+}
+
+.st-pill:is([data-state="pending"], [data-state="syncing"]) > .icon {
+  color: var(--accent);
+}
+
+.st-pill:is([data-state="error"], [data-state="auth"]) {
+  border-color: var(--danger);
+}
+
+.st-pill:is([data-state="error"], [data-state="auth"]) > .icon {
+  color: var(--danger);
+}
+
+.st-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.st-facts dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.st-facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.st-fix,
+.st-replace,
+.st-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--panel);
+}
+
+/* The SVG draws its own white quiet zone; keep it a crisp, centered square. */
+.st-qr {
+  align-self: center;
+  width: min(100%, 280px);
+}
+
+.st-qr-code {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 6px;
+}
+
+.st-pair-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ===================================================================== data */
+
+.st-counts {
+  width: 100%;
+  max-width: 28rem;
+}
+
+.st-counts :is(th, td) {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-weight: 400;
+  text-align: left;
+}
+
+.st-counts td {
+  text-align: right;
+}
+
+.st-counts thead th {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.st-counts thead th:last-child {
+  text-align: right;
+}
+
+.st-counts tfoot :is(th, td) {
+  border-bottom: 0;
+  font-weight: 700;
+}
+
+/* ==================================================================== about */
+
+.st-about-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.st-about-name {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.st-keys {
+  width: 100%;
+}
+
+.st-keys :is(th, td) {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.st-keys th {
+  width: 42%;
+  padding-right: 12px;
+  font-weight: 400;
+}
+
+.st-keys kbd {
+  white-space: nowrap;
+}
+
+.st-credits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1.2em;
+  line-height: 1.5;
+}
+
+/* ================================================================== phones */
+
+@media (max-width: 599.98px) {
+  /* Match the phone padding of .dlg-full .dlg-body (safe areas in landscape). */
+  .st-tabs {
+    margin-right: calc(-1 * max(20px, env(safe-area-inset-right)));
+    margin-left: calc(-1 * max(20px, env(safe-area-inset-left)));
+    padding-right: max(20px, env(safe-area-inset-right));
+    padding-left: max(20px, env(safe-area-inset-left));
+  }
+}
+
+@media (max-width: 479.98px) {
+  /* All five tabs fit from 360px; narrower screens scroll the tab row sideways. */
+  .st-tab {
+    --tab-pad: 8px;
+
+    font-size: 0.875rem;
+  }
+
+  .st-actions > .btn {
+    flex: 1 1 auto;
+  }
+
+  .st-range-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .st-range {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .st-pair {
+    padding: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-tab,
+  .st-swatch {
+    transition: none;
+  }
+}
