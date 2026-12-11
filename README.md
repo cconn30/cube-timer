@@ -537,6 +537,7 @@ This runs every file in `tests/` with Node's built-in test runner. To run one fi
 | `tests/` | automated tests (`npm test`) |
 | `docs/DESIGN.md` | the technical design |
 | `docs/data-repo-README.md` | README for your private data repository |
+| `docs/known-issues.md` | small known problems and their planned fixes |
 | `package.json` | project information and the `npm test` command |
 
 ## Credits
