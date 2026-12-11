@@ -35,7 +35,7 @@
 // VERSION, devices keep opening the copy they saved, whatever is on the server. With one,
 // every device saves a complete copy of the new version and deletes the old one when it
 // takes over.
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 
 // Bump only to make devices download files from cdn.cubing.net again. Kept apart from
 // VERSION because that cache is meant to outlive app releases.
@@ -149,7 +149,7 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(deleteOldCaches().then(() => self.clients.claim()));
+  event.waitUntil(keepLateVendorFiles().catch(() => {}).then(deleteOldCaches).then(() => self.clients.claim()));
 });
 
 self.addEventListener('message', (event) => {
@@ -232,7 +232,7 @@ function cacheFirst(event, store) {
   const { request } = event;
   const saved = caches
     .open(store.name)
-    .then((cache) => cache.match(request, MATCH_OPTIONS))
+    .then((cache) => cache.match(request, store === VENDOR_STORE ? { ...MATCH_OPTIONS, ignoreSearch: true } : MATCH_OPTIONS))
     .catch(() => undefined); // unreadable storage: behave as if nothing were saved
   const network = saved.then((hit) => (hit ? null : fetch(request)));
   event.waitUntil(network.then((response) => response && saveCopy(store, request, response), () => {}));
@@ -246,7 +246,7 @@ function cacheFirst(event, store) {
 function saveCopy(store, request, response) {
   if (!store.accepts(response)) return undefined;
   const copy = response.clone();
-  const url = withoutFragment(request.url);
+  const url = store === VENDOR_STORE ? withoutQuery(request.url) : withoutFragment(request.url);
   return (async () => {
     try {
       const cache = await caches.open(store.name);
@@ -337,7 +337,7 @@ async function carryOverVendorFiles() {
   const urls = new Set();
   for (const old of await earlierCaches()) {
     for (const request of await old.keys()) {
-      if (request.url.startsWith(VENDOR_CUBING_URL)) urls.add(withoutFragment(request.url));
+      if (request.url.startsWith(VENDOR_CUBING_URL)) urls.add(withoutQuery(request.url));
     }
   }
   await Promise.allSettled([...urls].map((url) => download(cache, url)));
@@ -393,4 +393,36 @@ async function deleteOldCaches() {
   const keep = new Set([SHELL_CACHE, VENDOR_CACHE, CDN_CACHE]);
   const names = await caches.keys();
   await Promise.all(names.filter((name) => isOwnCache(name) && !keep.has(name)).map((name) => caches.delete(name)));
+}
+
+/** `url` without its "?..." and "#..." parts (vendored files are the same whatever the query). */
+function withoutQuery(url) {
+  const u = new URL(url);
+  u.search = '';
+  u.hash = '';
+  return u.href;
+}
+
+/**
+ * Vendored files that an older version saved after this one installed (while it waited):
+ * downloaded for this version, or when that fails (offline), the saved copy is kept.
+ */
+async function keepLateVendorFiles() {
+  const cache = await caches.open(VENDOR_CACHE);
+  const have = new Set((await cache.keys()).map((r) => r.url));
+  const jobs = [];
+  for (const old of await earlierCaches()) {
+    for (const request of await old.keys()) {
+      const url = withoutQuery(request.url);
+      if (!url.startsWith(VENDOR_CUBING_URL) || have.has(url)) continue;
+      have.add(url);
+      jobs.push(
+        download(cache, url).catch(async () => {
+          const saved = await old.match(request, MATCH_OPTIONS);
+          if (saved) await cache.put(url, saved);
+        }),
+      );
+    }
+  }
+  await Promise.allSettled(jobs);
 }

@@ -356,6 +356,62 @@ test('a new version installs beside the old one; activate deletes only this copy
   assert.match((await v2.fetch(`${FOLDER}js/vendor/cubing/cubing/scramble.js`)).text, /v2/);
 });
 
+for (const offline of [false, true]) {
+  test(`vendored files first used while an update waits are kept when it activates (${offline ? 'offline' : 'online'})`, async () => {
+    const { caches, net, w: v1 } = await installed('1.0.0');
+    net.release = 'v2';
+    const v2 = loadWorker({ caches, net, version: '1.0.1' });
+    await v2.install();
+    // While 1.0.1 waits, the page (still run by 1.0.0) uses an event for the first time.
+    const late = `${FOLDER}js/vendor/cubing/chunks/chunk-LATE.js`;
+    const gone = `${FOLDER}js/vendor/cubing/chunks/chunk-GONE.js`;
+    await v1.fetch(late);
+    await v1.fetch(gone);
+    const oldVendor = caches.map.get('cubetimer-vendor-1.0.0 /cube-timer/');
+    assert.ok(oldVendor.entries.some((e) => e.url === late), 'saved by the old version');
+    assert.ok(!caches.map.get('cubetimer-vendor-1.0.1 /cube-timer/')?.entries.some((e) => e.url === late));
+    if (!offline) net.missing.add(gone); // the new release no longer has this file
+    net.offline = offline;
+    net.calls.length = 0;
+    await v2.activate();
+    assert.ok(!caches.map.has('cubetimer-vendor-1.0.0 /cube-timer/'), 'old caches deleted');
+    const kept = caches.map.get('cubetimer-vendor-1.0.1 /cube-timer/');
+    assert.ok(kept.entries.some((e) => e.url === late), 'the late file survives activation');
+    assert.equal(kept.entries.some((e) => e.url === gone), offline, 'a file the release dropped (404) is not kept');
+    // Only files missing from the new cache are fetched at activation.
+    assert.ok(net.calls.every((c) => c.url === late || c.url === gone), JSON.stringify(net.calls));
+    net.offline = true;
+    const res = await v2.fetch(late);
+    assert.ok(res.response && !res.error, 'served offline from the new cache');
+    assert.match(res.text, /chunk-LATE/);
+  });
+}
+
+test('vendored files are saved and found without their ?query (retried imports)', async () => {
+  const { caches, net, w } = await installed('1.0.0');
+  const plain = `${FOLDER}js/vendor/cubing/cubing/scramble.js`;
+  // The first import failed earlier; the retry asks for the same file with ?retry=1.
+  await w.fetch(`${plain}?retry=1`);
+  const vendor = caches.map.get('cubetimer-vendor-1.0.0 /cube-timer/');
+  assert.deepEqual(vendor.entries.map((e) => e.url), [plain]);
+  // A later offline launch asks for the plain address (or another retry) and finds it.
+  net.offline = true;
+  for (const url of [plain, `${plain}?retry=2`]) {
+    const res = await w.fetch(url);
+    assert.ok(res.response && !res.error, `${url} served offline`);
+  }
+  // An older version that saved a ?retry key: the next version keeps the file under its plain key.
+  net.offline = false;
+  vendor.entries = [{ url: `${plain}?retry=3`, response: vendor.entries[0].response }];
+  net.release = 'v2';
+  const v2 = loadWorker({ caches, net, version: '1.0.1' });
+  await v2.install();
+  await v2.activate();
+  assert.deepEqual(caches.map.get('cubetimer-vendor-1.0.1 /cube-timer/').entries.map((e) => e.url), [plain]);
+  net.offline = true;
+  assert.match((await v2.fetch(plain)).text, /v2/);
+});
+
 test('install is all or nothing: a network failure or server error fails it, a 404 is skipped', async () => {
   const caches = new FakeCacheStorage();
   const net = makeNetwork();

@@ -1127,14 +1127,20 @@ All changes apply immediately.
   - **Vendored cubing.js** (`js/vendor/cubing/**`): cache first in `cubetimer-vendor-<VERSION>`,
     each file saved on first use, because those files only change together with `VERSION` and
     most events need only some of them. Install downloads again the vendored files earlier
-    versions had saved, so they keep working offline right after an update.
+    versions had saved, so they keep working offline right after an update. Activation does
+    the same for vendored files the old version saved while the new one was waiting (or
+    copies the old version's file when the download fails, e.g. offline), before the old
+    caches are deleted. Vendored files are saved and looked up without their `?query`:
+    a retried import asks for `scramble.js?retry=1` only to get past the page's module map,
+    and it is the same file, so a later offline launch still finds `scramble.js`.
   - `cdn.cubing.net` GET -> cache first with runtime caching in `cubetimer-cdn-<n>`, which
     outlives releases. **Never** intercept `api.github.com` (or any other origin), non-GET
     requests, or same-origin paths outside the folder.
   - Cache keys never include a URL's `#fragment` (a pairing link carries the token there), and
     neither do log messages.
-  - On activate delete only OUR old caches (names start with `cubetimer-` and end with this
-    folder): the origin is shared with the user's main site.
+  - On activate (after keeping the late vendored files above) delete only OUR old caches
+    (names start with `cubetimer-` and end with this folder): the origin may be shared with
+    other sites.
   - Update flow: a changed `sw.js` installs in the background and waits. It takes over only
     when the user taps **Update** on the toast "A new version of the timer is ready."
     (`postMessage('SKIP_WAITING')`), or once every window of the app has been closed. A plain
