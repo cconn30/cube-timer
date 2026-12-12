@@ -1,6 +1,6 @@
 {
   "name": "cube-timer",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "A qqtimer-style speedcubing timer with per-event logs and private GitHub sync. Plain static files, no build step.",
   "type": "module",

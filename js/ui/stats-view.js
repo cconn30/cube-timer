@@ -8,7 +8,7 @@
 // 'highlight').
 
 import { h, setChildren } from '../util/dom.js';
-import { columnsFor, statSize } from '../events.js';
+import { columnsFor } from '../events.js';
 import { formatSolve, formatValue } from '../util/format.js';
 import { solveValue } from '../stats.js';
 import { icon } from './icons.js';
@@ -21,12 +21,6 @@ const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
 
 /** The solves of the window of n that ends at solve index `end`. */
 const windowEnding = (end, n) => ({ from: end - n + 1, to: end });
-
-/** A statistic without enough solves yet: "63 more" (in the current column). */
-function moreCell(key, needed) {
-  const label = `${key}: ${plural(needed, 'more solve')} needed`;
-  return h('span', { class: 'stat-more', 'aria-label': label }, `${needed.toLocaleString()} more`);
-}
 
 /** "3/5 (60%)" */
 function successText({ solved, total }) {
@@ -134,15 +128,9 @@ function timedTable(ctx, view, pool) {
         ),
     ),
   ];
-  // Every tracked statistic has a row; computeStats() only gives those with enough solves.
-  const computed = new Map((stats.rows ?? []).map((row) => [row.key, row]));
-  for (const key of ev.stats) {
-    const row = computed.get(key);
-    if (!row) {
-      rows.push(statRow(key, moreCell(key, statSize(key) - solves.length), null));
-      continue;
-    }
-    const { n, current, best, bestIndex } = row;
+  // A row for each statistic with enough solves: computeStats() gives only those, in the
+  // order of ev.stats, so ao100 appears at 100 solves and ao1000 at 1,000.
+  for (const { key, n, current, best, bestIndex } of stats.rows ?? []) {
     const open = (end) => () => ctx.actions.openAverage(key, end);
     rows.push(
       statRow(
@@ -319,8 +307,8 @@ function mountQuick(ctx, quick) {
  * 'event', 'scope' and 'data' and when the 'decimals' or 'statColumns' setting changes;
  * the chart inside the panel (js/ui/chart-view.js) follows the same events on its own.
  *
- * The table has a row for every statistic the event tracks; one without enough solves yet
- * says how many more it needs. Single cells call ctx.actions.openSolve(id); average and
+ * The table has a row for each statistic the event tracks once there are enough solves for
+ * it (ao100 from 100 solves on). Single cells call ctx.actions.openSolve(id); average and
  * mean cells call ctx.actions.openAverage(key, endIndex) with endIndex an index into
  * ctx.view.solves(). Pointing at a value or focusing it from the keyboard sends the bus
  * event 'highlight' with its solves ({ from, to }), and null afterwards. The Explore

@@ -35,7 +35,7 @@
 // VERSION, devices keep opening the copy they saved, whatever is on the server. With one,
 // every device saves a complete copy of the new version and deletes the old one when it
 // takes over.
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 
 // Bump only to make devices download files from cdn.cubing.net again. Kept apart from
 // VERSION because that cache is meant to outlive app releases.

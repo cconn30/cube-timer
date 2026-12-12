@@ -253,7 +253,7 @@ export function computeStats(solves, ev, { decimals = 2 } = {})
 //   best:  { value, index } | null,   // best single (index into `solves`)
 //   worst: { value, index } | null,   // worst single (DNF counts as worst)
 //   rows: [{ key, n, current, best, bestIndex }], // one per ev.stats key with count >= n
-//                                     // (the stats table still shows a row for every key, 11.4);
+//                                     // (the stats table shows exactly these rows, 11.4);
 //                                     // current = stat over the last n; best = min over all
 //                                     // windows (DNF only if every window is DNF; ties keep the
 //                                     // EARLIEST window); bestIndex = index of the window's LAST solve
@@ -1095,9 +1095,10 @@ Event/session controls are disabled while the timer is active.
 - `#stats-panel` (`js/ui/stats-view.js`): title row "Statistics" with a small ghost **Explore**
   button (chart icon) that calls `ctx.actions.openExplore()`, shown when the event is not
   Multi-Blind and there are at least 2 solves in scope. Table with a row for `single` and for
-  every `ev.stats` key (every event but Multi-Blind tracks `mo3, ao5, ao12, ao50, ao100,
-  ao1000`); columns *current* and *best*. A statistic without enough solves yet shows muted
-  `63 more` in the current cell (aria-label "ao100: 63 more solves needed") and `–` as best.
+  each `ev.stats` key with enough solves in scope (every event but Multi-Blind tracks `mo3,
+  ao5, ao12, ao50, ao100, ao1000`; a row appears at n solves, e.g. ao100 at the 100th and
+  ao1000 at the 1,000th; 1.1.0 listed every key with "N more", 1.1.1 went back to this);
+  columns *current* and *best*.
   Footer "N solves (k DNF) · mean · σ"; success rate for blindfolded events; Multi-Blind shows
   best result, points, success rate and attempts instead. The empty state ("No solves yet." /
   "No solves in this session yet.") stays. Every value is a button opening

@@ -326,31 +326,30 @@ describe('statistics panel, times list menus and the average dialog', () => {
 
   // ---- the statistics panel -------------------------------------------------------------
 
-  test('the statistics table has a row for every statistic the event tracks; one without enough solves says how many more it needs', async () => {
+  test('the statistics table shows a statistic only once there are enough solves for it', async () => {
     const log = await openLog({ withStats: true });
     assert.equal(log.statsPanel.querySelector('.stats-body').textContent, 'No solves in this session yet.');
 
-    for (const t of [12000, 11000, 13000, 10000, 14000, 12500, 11500]) await log.add(1, t);
-    const rows = log.statsRows();
-    assert.deepEqual(
-      rows.map((row) => row[0]),
-      ['single', 'mo3', 'ao5', 'ao12', 'ao50', 'ao100', 'ao1000'],
-    );
-    assert.deepEqual(rows.slice(3), [
-      ['ao12', '5 more', '–', 'ao12: 5 more solves needed'],
-      ['ao50', '43 more', '–', 'ao50: 43 more solves needed'],
-      ['ao100', '93 more', '–', 'ao100: 93 more solves needed'],
-      ['ao1000', '993 more', '–', 'ao1000: 993 more solves needed'],
-    ]);
+    await log.add(1, 12000);
+    assert.deepEqual(log.statsLabels(), ['single'], 'one solve: only the single');
+    for (const t of [11000, 13000, 10000, 14000, 12500, 11500]) await log.add(1, t);
+    assert.deepEqual(log.statsLabels(), ['single', 'mo3', 'ao5'], 'seven solves: no ao12 row yet');
     for (const key of ['single', 'mo3', 'ao5']) {
       assert.ok(log.statButton(`${key}:current`) && log.statButton(`${key}:best`), `${key}: both values are buttons`);
     }
+    assert.equal(log.statsPanel.querySelector('.stat-more'), null, 'no "N more" cells');
 
     for (const t of [12000, 11000, 13000, 10000]) await log.add(1, t);
-    assert.deepEqual(log.statsRows()[3], ['ao12', '1 more', '–', 'ao12: 1 more solve needed']);
+    assert.deepEqual(log.statsLabels(), ['single', 'mo3', 'ao5'], 'eleven solves');
     await log.add(1, 12000);
-    assert.ok(log.statButton('ao12:current') && log.statButton('ao12:best'), 'ao12 from 12 solves on');
-    assert.deepEqual(log.statsRows()[4], ['ao50', '38 more', '–', 'ao50: 38 more solves needed']);
+    assert.deepEqual(log.statsLabels(), ['single', 'mo3', 'ao5', 'ao12'], 'ao12 from 12 solves on');
+    assert.ok(log.statButton('ao12:current') && log.statButton('ao12:best'));
+
+    for (let i = 12; i < 99; i++) await log.add(1, 11000 + (i % 7) * 100);
+    assert.deepEqual(log.statsLabels(), ['single', 'mo3', 'ao5', 'ao12', 'ao50'], '99 solves: no ao100 yet');
+    await log.add(1, 11000);
+    assert.deepEqual(log.statsLabels(), ['single', 'mo3', 'ao5', 'ao12', 'ao50', 'ao100'], 'ao100 from 100 solves on');
+    assert.ok(log.statButton('ao100:current') && log.statButton('ao100:best'));
   });
 
   test('the Explore button shows from two solves on and opens Explore; Multi-Blind has none', async () => {
@@ -1031,13 +1030,13 @@ async function openLog({ eventId = '333', scope = 'session', withStats = false }
 
     // ---- the statistics panel and the quick stats
 
-    /** The statistics table: [label, current, best] per row, plus the label of a "N more" cell. */
+    /** The statistics table: [label, current, best] per row. */
     statsRows() {
-      return [...statsPanel.querySelector('tbody').children].map((tr) => {
-        const cells = [...tr.children].map((cell) => cell.textContent);
-        const more = tr.querySelector('.stat-more');
-        return more ? [...cells, more.getAttribute('aria-label')] : cells;
-      });
+      return [...statsPanel.querySelector('tbody').children].map((tr) => [...tr.children].map((cell) => cell.textContent));
+    },
+    /** The labels of the statistics table's rows, top to bottom. */
+    statsLabels() {
+      return this.statsRows().map((row) => row[0]);
     },
     /** A value button of the statistics table: 'ao5:current', 'single:best', ... */
     statButton: (key) => statsPanel.querySelector(`[data-focus-key="${key}"]`),

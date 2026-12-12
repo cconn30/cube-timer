@@ -21,8 +21,8 @@ There is nothing to install and no account to create. Open the site and start so
 - **Penalties** (+2, DNF), **comments**, and deleting, for the last solve or any solve in the list.
 - **Statistics**: best and current single, mean of 3, average of 5, 12, 50, 100 and 1000 (every
   event but Multi-Blind), mean, standard deviation, success rate for blindfolded events, and points
-  for Multi-Blind. Every average is always listed; until you have enough solves it says how many
-  more you need.
+  for Multi-Blind. Each average appears once you have enough solves for it (ao100 at 100 solves,
+  ao1000 at 1,000).
 - **Choose your two averages** for the times list, the line under the timer and the chart, for
   each event.
 - **Sort the times list** by date, by fastest time, or by one of your two averages.
@@ -158,9 +158,9 @@ the bottom show them full screen.
   first, or best average first. DNFs and solves without an average yet go to the end. The list
   goes back to newest first when you reload the page or change the event or session.
 
-The **statistics** table lists the single and every average: mean of 3, average of 5, 12, 50,
-100 and 1000. Until you have enough solves for one, it shows how many more you need (for example
-**63 more**). Below it are your number of solves, DNFs, mean and standard deviation. **Click any
+The **statistics** table lists the single and the averages: mean of 3, average of 5, 12, 50, 100
+and 1000. Each one appears once you have enough solves for it, so ao100 shows up at your 100th
+solve. Below it are your number of solves, DNFs, mean and standard deviation. **Click any
 number** to see the solves in it, with their scrambles. That window also shows the best and worst
 result and the standard deviation, says which results don't count, and lets you copy the solves
 as text or **Show on chart** (in Explore). Averages follow the WCA rules: an average of 5 drops the

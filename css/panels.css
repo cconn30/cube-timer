@@ -92,20 +92,13 @@
 }
 
 .stat-text,
-.stat-none,
-.stat-more {
+.stat-none {
   display: block;
   padding: 3px 8px;
 }
 
 .stat-none {
   color: var(--subtle);
-}
-
-/* "63 more": the solves a statistic still needs. */
-.stat-more {
-  color: var(--muted);
-  font-size: 0.8125rem;
 }
 
 @media (hover: hover) {
